@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Solar Universe">
-<!-- Solar Universe Cloud v12.36 -->
+<!-- Solar Universe Cloud v12.37 -->
 <style>
 
 :root{--nav:#12376a;--nav2:#194a84;--orange:#ff850a;--blue:#0c2d68;--bg:#f3f6fa;--card:#fff;--line:#d9e2ee;--muted:#6b7a90;--green:#12995a;--red:#d52d2d}
@@ -886,7 +886,7 @@ tbody tr:hover{background:#f9fbfe!important}
         <button class="btn primary" id="saveSettings">Speichern</button>
       </div>
     </section>
-  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.36</span></div>
+  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.37</span></div>
 </main>
 </div>
 
@@ -2372,17 +2372,16 @@ function makePdf(name,rows,date,reportRef=""){
   commands.push("0.95 0.47 0.03 rg 36 751 523 3 re f 0 0 0 rg");
   let yy=732;for(const l of wrap("Berater: "+name,76)){t(36,yy,l,12,true);yy-=15;}
   t(36,yy,"Erstellt am "+date+(reportRef?"  |  Report "+reportRef:""),10);yy-=16;
-  t(36,yy,"Offen erfasst · keine Zahlung · Fälligkeit vor Rechnungsstellung prüfen",9);yy-=21;
+  t(36,yy,"Fälligkeit vor Rechnungsstellung prüfen",9);yy-=21;
   commands.push("0.92 0.95 0.98 rg 36 "+(yy-8)+" 523 22 re f 0.05 0.18 0.40 rg");
   t(42,yy,"Kunde / Projekt",10,true);t(305,yy,"Netto",10,true);t(395,yy,"USt-Differenz",10,true);t(488,yy,"Brutto",10,true);
   commands.push("0 0 0 rg");line(yy-8);y=yy-24;
  };
- const finish=()=>{line(48);t(36,33,"SolarUniverse · Provisionsübersicht · keine Rechnung",9);t(490,33,"Seite "+(pages.length+1),9);pages.push(commands.join("\n"));};
+ const finish=()=>{line(48);t(36,33,"SolarUniverse GmbH · Provisionsübersicht · keine Rechnung",9);t(490,33,"Seite "+(pages.length+1),9);pages.push(commands.join("\n"));};
  start();
  for(const r of rows){
-  const labels=[...wrap(r.customer,45),...wrap([r.projectNo,r.project].filter(Boolean).join(" – "),48)];
-  const notes=wrap(r.kind+" | Offen erfasst | "+r.note,95);
-  if(r.openNet||r.openGross)notes.push(...wrap("Bereits offen erfasst (nicht erneut enthalten): "+fmt(r.openNet)+" netto / "+fmt(r.openGross)+" brutto",95));
+  const labels=[...wrap(r.customer,45),...(r.project?wrap(r.project,48):[])];
+  const notes=wrap(r.kind,95);
   // Paginate long labels safely, including a continuation if necessary.
   const need=labels.length*12+notes.length*11+16;
   if(y-need<85&&y<650){finish();start();}
@@ -2392,13 +2391,13 @@ function makePdf(name,rows,date,reportRef=""){
   line(y-2);y-=15;
  }
  if(y<182){finish();start();}
- t(36,y,"Ausgewählte Positionen: "+rows.length,10,true);y-=18;
- t(36,y,"Abschlagsprovisionen netto: "+fmt(sum(rows.filter(r=>!r.final),"net")));y-=15;
- t(36,y,"Schlussprovisionen netto: "+fmt(sum(rows.filter(r=>r.final),"net")));y-=21;
+ y-=12;
  const net=sum(rows,"net"),gross=sum(rows,"gross");
  commands.push("0.92 0.95 0.98 rg 36 "+(y-49)+" 523 64 re f 0.05 0.18 0.40 rg");
  t(46,y,"Gesamt netto: "+fmt(net),12,true);y-=17;t(46,y,"USt-Differenz: "+fmt(gross-net),10);y-=18;t(46,y,"Gesamt brutto: "+fmt(gross),12,true);y-=26;commands.push("0 0 0 rg");
- t(36,y,"Fälligkeit und steuerliche Behandlung vor Rechnungsstellung prüfen.",9);
+ t(36,y,"Fälligkeit und steuerliche Behandlung vor Rechnungsstellung prüfen.",9);y-=17;
+ t(36,y,"Diese Provisionsabrechnung ist gegebenenfalls noch nicht endgültig.",9,true);y-=12;
+ t(36,y,"Nachträgliche Änderungen am Projekt können eine Anpassung der Provision erforderlich machen.",9);
  finish();
  const objs=["","<< /Type /Catalog /Pages 2 0 R >>","","<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>","<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"];
  const imageStream=pdfLogoHex+">";

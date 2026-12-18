@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Solar Universe">
-<!-- Solar Universe Cloud v12.33 -->
+<!-- Solar Universe Cloud v12.34 -->
 <style>
 
 :root{--nav:#12376a;--nav2:#194a84;--orange:#ff850a;--blue:#0c2d68;--bg:#f3f6fa;--card:#fff;--line:#d9e2ee;--muted:#6b7a90;--green:#12995a;--red:#d52d2d}
@@ -40,6 +40,8 @@ h3{color:#103678;margin:0 0 14px}.muted{color:var(--muted);font-size:13px}.proje
 @media(max-width:1100px){.app-shell{grid-template-columns:90px 1fr}.side-nav span,.tagline{display:none}.brand{padding:2px}.layout-3,.layout-3.bottom{grid-template-columns:1fr}.metric-grid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:700px){.app-shell{display:block}.sidebar{height:auto;position:static}.brand{max-width:220px}.side-nav{flex-direction:row;overflow:auto}.main{padding:0 10px}.topbar{height:auto;padding:16px 0;align-items:flex-start}.top-actions{flex-direction:column;align-items:flex-end}.search{width:220px}.grid2,.grid3,.metric-grid{grid-template-columns:1fr}}
 
+
+#commissionpreview input[type=checkbox]{width:18px;height:18px;accent-color:var(--blue);cursor:pointer} #commissionpreview input[type=checkbox]:disabled{cursor:default} #commissionpreview td:nth-child(2),#commissionpreview td:last-child{white-space:normal;min-width:165px} #commissionpreview button:disabled{opacity:.5;cursor:default}
 </style>
 
 <style>
@@ -418,6 +420,7 @@ tbody tr:hover{background:#f9fbfe!important}
       <button class="active" data-view="customers">👥 <span>Kunden</span></button>
       <button data-view="advisors">👤 <span>Berater</span></button>
       <button data-view="payouts">▤ <span>Auszahlungen</span></button>
+      <button data-view="commissionpreview" id="commissionPreviewNav" style="display:none">▤ <span>Provisionsvorschau</span></button>
       <button data-view="laborcosts">▦ <span>Lohnkosten</span></button>
       <button data-view="finance" id="financeNav">€ <span>Finanzen</span></button>
       <button data-view="settings">⚙ <span>Einstellungen</span></button>
@@ -821,6 +824,27 @@ tbody tr:hover{background:#f9fbfe!important}
       </div>
     </section>
 
+    <section id="commissionpreview" class="view">
+      <div class="card">
+        <div class="section-head"><div><h2>Unverbindliche Provisionsvorschau</h2><p class="muted">Probelauf · keine Buchung, keine automatische Freigabe. Bereits offen erfasste Auszahlungen sind vom neuen Vorschlag abgezogen.</p></div></div>
+        <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0">
+          <div style="min-width:240px;flex:1;max-width:480px"><label for="cpAdvisor">Berater</label><select id="cpAdvisor" style="width:100%"></select></div>
+          <button type="button" class="btn ghost" id="cpAll" disabled>Alle auswählbaren Positionen</button>
+          <button type="button" class="btn ghost" id="cpClear" disabled>Auswahl aufheben</button>
+          <button type="button" class="btn primary" id="cpPdf" disabled>PDF herunterladen</button>
+        </div>
+        <div class="metric-grid" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr))">
+          <div class="metric card"><span>Ausgewählt</span><b id="cpCount">0</b></div>
+          <div class="metric card"><span>Abschläge netto</span><b id="cpFirst">0 €</b></div>
+          <div class="metric card"><span>Schluss netto</span><b id="cpFinal">0 €</b></div>
+          <div class="metric card"><span>Auswahl netto</span><b id="cpNet">0 €</b></div>
+          <div class="metric card"><span>Auswahl brutto</span><b id="cpGross">0 €</b></div>
+        </div>
+        <p class="muted">Offene Abschläge sind Vorschläge zur Prüfung der Fälligkeit. Bei abgeschlossenen Projekten wird der gesamte Rest auf Basis der Ist-Kalkulation ausgewiesen. Klärfälle und vollständig offen erfasste Auszahlungen sind nicht auswählbar. Auch Schlussprovisionen sind keine Rechnungsfreigabe.</p>
+        <div class="table-wrap"><table><thead><tr><th>Auswahl</th><th>Kunde / Projekt</th><th>Art</th><th>Offen netto vor Abzug</th><th>Bereits erfasst netto</th><th>Neuer Rest netto</th><th>Neuer Rest brutto</th><th>Hinweis</th></tr></thead><tbody id="cpRows"></tbody></table></div>
+      </div>
+    </section>
+
     <section id="payouts" class="view">
       <div class="card">
         <div class="section-head">
@@ -1054,10 +1078,12 @@ function commission(c){
  });
 }
 function setView(id){
+ if(id==="commissionpreview"&&!window.commissionPreview?.allowed())id="customers";
+ if(id==="commissionpreview"&&!$("commissionpreview").classList.contains("active"))window.commissionPreview?.reset();
  if(laborOnlyUser && id!=="laborcosts") id="laborcosts";
  document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));$(id).classList.add("active");
  document.querySelectorAll(".side-nav button").forEach(b=>b.classList.toggle("active",b.dataset.view===id));
- $("pageTitle").textContent=id==="project"?"Kunde / Projekt":({dashboard:"Dashboard",customers:"Kunden",advisors:"Berater",payouts:"Auszahlungen",finance:"Finanzen",laborcosts:"Lohnkosten",settings:"Einstellungen"}[id]||"");
+ $("pageTitle").textContent=id==="project"?"Kunde / Projekt":({dashboard:"Dashboard",customers:"Kunden",advisors:"Berater",payouts:"Auszahlungen",commissionpreview:"Provisionsvorschau",finance:"Finanzen",laborcosts:"Lohnkosten",settings:"Einstellungen"}[id]||"");
 }
 document.querySelectorAll(".side-nav button").forEach(b=>b.onclick=()=>{setView(b.dataset.view);renderAll()});
 document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));document.querySelectorAll(".tab-panel").forEach(x=>x.classList.remove("active"));b.classList.add("active");$("tab-"+b.dataset.tab).classList.add("active")});
@@ -1292,7 +1318,7 @@ function renderLaborCosts(){
    return `<tr><td><b>${c.customer||"—"}</b></td><td><b>${money(labor)}</b></td></tr>`;
  }).join(""):'<tr><td colspan="2" class="muted">Keine Kunden gefunden.</td></tr>';
 }
-function renderAll(){renderCustomers();renderDashboard();renderAdvisors();renderAdvisorPayoutSummary();renderCommissionDifferences();renderAllPayments();renderLaborCosts();renderSettings()}
+function renderAll(){renderCustomers();renderDashboard();renderAdvisors();renderAdvisorPayoutSummary();renderCommissionDifferences();renderAllPayments();renderLaborCosts();renderSettings();if($("commissionpreview").classList.contains("active"))window.commissionPreview?.render()}
 $("globalSearch").oninput=renderCustomers;
 $("laborCostSearch").oninput=renderLaborCosts;
 const sortDateButton=$("sortDate");if(sortDateButton)sortDateButton.onclick=e=>{e.stopPropagation();customerSortDir=customerSortDir==="asc"?"desc":"asc";localStorage.setItem("su_customer_sort_date",customerSortDir);renderCustomers()};
@@ -1848,7 +1874,7 @@ function loginMessage(msg, bad=false){
   const el=document.getElementById("loginMsg"); if(!el)return;
   el.textContent=msg; el.style.color=bad?"#b42318":"#15985d";
 }
-function showLogin(show=true){ document.getElementById("cloudLogin")?.classList.toggle("hidden",!show); }
+function showLogin(show=true){ document.getElementById("cloudLogin")?.classList.toggle("hidden",!show); if(show){window.commissionPreview?.reset();$("commissionPreviewNav").style.display="none";if($("commissionpreview").classList.contains("active"))setView("customers");} }
 
 async function resolveOrg(){
   const {data,error}=await cloud.from("organization_members").select("organization_id,role,active").eq("active",true).limit(1).maybeSingle();
@@ -1856,6 +1882,7 @@ async function resolveOrg(){
   if(!data) throw new Error("Dieser Benutzer ist noch nicht für Solar Universe freigeschaltet.");
   cloudOrgId=data.organization_id;
   cloudRole=data.role;
+  if(cloudRole!=="admin"){$("commissionPreviewNav").style.display="none";window.commissionPreview?.reset();if($("commissionpreview").classList.contains("active"))setView("customers");}
   const settingsNav=document.querySelector('.side-nav button[data-view="settings"]');
   if(settingsNav) settingsNav.style.display=(cloudRole==="admin"?"":"none");
   const {data:financeAllowed,error:financeAccessError}=await cloud.rpc("has_finance_access");
@@ -2145,6 +2172,7 @@ async function startCloudApp(){
    await loadCloudState();
    cloudReady=true;
    document.querySelectorAll(".side-nav button").forEach(b=>b.style.display="");
+   $("commissionPreviewNav").style.display=cloudRole==="admin"&&!laborOnlyUser?"":"none";
    document.querySelector(".top-actions")?.classList.remove("labor-only-hidden");
    const settingsNav=document.querySelector('.side-nav button[data-view="settings"]');
    if(settingsNav) settingsNav.style.display=(cloudRole==="admin"?"":"none");
@@ -2183,8 +2211,202 @@ document.getElementById("signupBtn").onclick=()=>cloudLogin(true);
 document.getElementById("resetBtn").onclick=requestPasswordReset;
 document.getElementById("cloudLogout").onclick=async()=>{await cloud.auth.signOut();cloudReady=false;cloudRole=null;cloudFinanceAccess=false;showLogin(true);};
 cloud.auth.onAuthStateChange((event,session)=>{ if(event==="SIGNED_OUT")showLogin(true); if(event==="PASSWORD_RECOVERY") setTimeout(finishPasswordRecovery,0); });
-startCloudApp();
 </script>
+<script id="commission-preview">
+
+(function(){
+"use strict";
+const el=id=>document.getElementById(id);
+const cents=v=>Math.round(Number(v)*100);
+const fmt=v=>money(v/100);
+const sum=(rows,key)=>rows.reduce((s,r)=>s+r[key],0);
+const selected=new Map();
+let activeAdvisor="";
+function allowed(){return typeof cloudReady!=="undefined"&&cloudReady&&cloudRole==="admin"&&!laborOnlyUser&&el("cloudLogin")?.classList.contains("hidden");}
+function buildRows(customers,settings,calculate=commission){
+ const result=[];
+ for(const c of customers){
+  const status=String(c.status||"").trim().toLowerCase();
+  if(status==="storniert"||Number(c.stageSnapshot)===0)continue;
+  const final=status==="abgeschlossen";
+  const groups=new Map();
+  for(const r of calculate(c)){
+   if(!r.advisorId)continue;
+   const g=groups.get(r.advisorId)||{...r,count:0,netTarget:0,grossTarget:0};
+   g.count++;g.netTarget+=final?r.netFinal:r.net80;g.grossTarget+=final?r.grossFinal:r.gross80;
+   groups.set(r.advisorId,g);
+  }
+  for(const r of groups.values()){
+   const payments=(c.payments||[]).filter(p=>p.advisorId===r.advisorId);
+   const paid=payments.filter(p=>isPaidStatus(p.status));
+   const pending=payments.filter(p=>String(p.status||"").trim()==="Offen");
+   const total=(arr,k)=>arr.reduce((s,p)=>s+cents(p[k]),0);
+   const targetNet=cents(r.netTarget),targetGross=cents(r.grossTarget);
+   const paidNet=total(paid,"net"),paidGross=total(paid,"gross");
+   const openNet=total(pending,"net"),openGross=total(pending,"gross");
+   let restNet=targetNet-paidNet,restGross=targetGross-paidGross;
+   if(Math.abs(restNet)<=1)restNet=0;if(Math.abs(restGross)<=1)restGross=0;
+   let net=restNet-openNet,gross=restGross-openGross;
+   if(Math.abs(net)<=1)net=0;if(Math.abs(gross)<=1)gross=0;
+   const unknown=payments.some(p=>!isPaidStatus(p.status)&&String(p.status||"").trim()!=="Offen");
+   const unmatched=(c.payments||[]).some(p=>!p.advisorId);
+   const invalid=![net,gross,targetNet,targetGross,paidNet,paidGross,openNet,openGross].every(Number.isFinite);
+   let note=final?"Vorschlag – Schluss rechnerisch offen":"Vorschlag – Fälligkeit prüfen";
+   let selectable=net>0&&gross>=net;
+   if(invalid||unknown||unmatched||r.count>1||!Number.isFinite(Number(settings.vat))||
+      Number(settings.vat)<0||(!final&&(!(Number(settings.first)>0)||Number(settings.first)>1))){
+    note="Klärfall – Daten prüfen";selectable=false;
+   }else if(final&&(!(Number(c.actual?.vk)>0))){
+    note="Klärfall – Ist-Verkaufspreis fehlt";selectable=false;
+   }else if(pending.some(p=>Number(p.net)<0||Number(p.gross)<0)||net<0||gross<0||gross<net||(net===0&&gross!==0)){
+    note="Klärfall – Differenz / Überzahlung";selectable=false;
+   }else if(net===0&&gross===0){
+    if(!pending.length)continue;
+    note="Bereits offen erfasst";selectable=false;
+   }else if(pending.length){
+    note=(final?"Vorschlag – Schlussrest":"Vorschlag – Fälligkeit prüfen")+"; offene Buchung vorhanden";
+   }
+   if(!final&&selectable&&status!=="kalkulation"&&status!=="80 % ausgezahlt"){
+    note="Vorschlag – Projektstatus prüfen"+(pending.length?"; offene Buchung vorhanden":"");
+   }
+   result.push({key:JSON.stringify([c.id,r.advisorId]),advisorId:r.advisorId,advisorName:r.name,
+    customer:String(c.customer||"Unbekannt"),project:String(c.projectName||""),projectNo:String(c.projectNo||""),
+    kind:final?"Schlussprovision":Math.round(Number(settings.first)*100)+" % Abschlag",
+    final,selectable,note,net,gross,openNet,openGross,restNet,restGross});
+  }
+ }
+ return result.sort((a,b)=>a.customer.localeCompare(b.customer,"de")||a.projectNo.localeCompare(b.projectNo,"de"));
+}
+function fingerprint(r){return JSON.stringify([r.net,r.gross,r.openNet,r.openGross,r.note,r.customer,r.project,r.projectNo,r.kind]);}
+function currentRows(){return buildRows(state.customers,state.settings);}
+function chosen(rows){return rows.filter(r=>r.selectable&&selected.get(r.key)===fingerprint(r));}
+function td(tr,value){const cell=tr.insertCell();cell.textContent=value;return cell;}
+function render(){
+ if(!allowed())return;
+ const rows=currentRows(),names=new Map(state.advisors.map(a=>[a.id,a.name]));
+ rows.forEach(r=>{if(!names.has(r.advisorId))names.set(r.advisorId,r.advisorName);});
+ const sel=el("cpAdvisor");
+ sel.replaceChildren();
+ const empty=document.createElement("option");empty.value="";empty.textContent="Berater auswählen";sel.append(empty);
+ [...names].sort((a,b)=>String(a[1]).localeCompare(String(b[1]),"de")).forEach(([id,name])=>{
+  const rr=rows.filter(r=>r.advisorId===id);
+  const option=document.createElement("option");option.value=id;option.textContent=name+" ("+rr.filter(r=>r.selectable).length+" Vorschläge / offene Reste)";sel.append(option);
+ });
+ if(!names.has(activeAdvisor))activeAdvisor="";
+ sel.value=activeAdvisor;
+ const mine=rows.filter(r=>r.advisorId===activeAdvisor),body=el("cpRows");
+ const valid=new Map(mine.filter(r=>r.selectable).map(r=>[r.key,fingerprint(r)]));
+ for(const [key,value] of selected)if(valid.get(key)!==value)selected.delete(key);
+ body.replaceChildren();
+ for(const r of mine){
+  const tr=body.insertRow(),cell=tr.insertCell(),cb=document.createElement("input");
+  cb.type="checkbox";cb.disabled=!r.selectable;cb.checked=selected.has(r.key);
+  cb.setAttribute("aria-label",r.customer+" "+r.kind+" auswählen");
+  cb.onchange=()=>{if(cb.checked)selected.set(r.key,fingerprint(r));else selected.delete(r.key);updateTotals(mine);};cell.append(cb);
+  const customer=td(tr,r.customer);
+  const detail=document.createElement("div");detail.className="muted";detail.textContent=[r.projectNo,r.project].filter(Boolean).join(" · ");customer.append(detail);
+  td(tr,r.kind);td(tr,fmt(r.restNet));td(tr,fmt(r.openNet));td(tr,fmt(r.net));td(tr,fmt(r.gross));td(tr,r.note);
+ }
+ if(!mine.length){const cell=body.insertRow().insertCell();cell.colSpan=8;cell.className="muted";cell.textContent=activeAdvisor?"Keine offenen Provisionen oder Klärfälle.":"Bitte einen Berater auswählen.";}
+ updateTotals(mine);
+}
+function updateTotals(rows){
+ const picked=chosen(rows),eligible=rows.filter(r=>r.selectable);
+ el("cpCount").textContent=picked.length+" / "+eligible.length;
+ el("cpNet").textContent=fmt(sum(picked,"net"));
+ el("cpGross").textContent=fmt(sum(picked,"gross"));
+ el("cpFirst").textContent=fmt(sum(picked.filter(r=>!r.final),"net"));
+ el("cpFinal").textContent=fmt(sum(picked.filter(r=>r.final),"net"));
+ el("cpAll").disabled=!eligible.length;el("cpClear").disabled=!picked.length;el("cpPdf").disabled=!picked.length;
+}
+function toggleAll(on){
+ if(!allowed())return;
+ selected.clear();if(on)for(const r of currentRows())if(r.advisorId===activeAdvisor&&r.selectable)selected.set(r.key,fingerprint(r));render();
+}
+// Small offline PDF writer. All output is ASCII; WinAnsi characters are octal escapes.
+function pdfEscape(value){
+ return Array.from(String(value).replace(/\s/g," ")).map(c=>{
+  const code=c==="€"?128:c==="–"?150:c==="—"?151:c==="’"?146:c==="…"?133:c.charCodeAt(0);
+  if(code>255)return "?";
+  if(code<32||code>=127)return "\\"+code.toString(8).padStart(3,"0");
+  if(c==="\\"||c==="("||c===")")return "\\"+c;
+  return c;
+ }).join("");
+}
+function wrap(value,max){
+ const words=String(value||"").replace(/\s+/g," ").trim().split(" "),lines=[];let line="";
+ for(let word of words){
+  if(line&&line.length+word.length+1>max){lines.push(line);line="";}
+  while(word.length>max){lines.push(word.slice(0,max));word=word.slice(max);}
+  if(word)line+=(line?" ":"")+word;
+ }
+ if(line)lines.push(line);return lines.length?lines:[""];
+}
+function makePdf(name,rows,date){
+ const pages=[];let commands=[],y;
+ const t=(x,yy,value,size=10,bold=false)=>commands.push("BT /"+(bold?"F2":"F1")+" "+size+" Tf 1 0 0 1 "+x+" "+yy+" Tm ("+pdfEscape(value)+") Tj ET");
+ const line=yy=>commands.push("0.78 0.82 0.88 RG 36 "+yy+" m 559 "+yy+" l S 0 0 0 RG");
+ const start=()=>{
+  commands=[];commands.push("0.05 0.18 0.40 rg");t(36,802,"SOLAR UNIVERSE",16,true);t(36,776,"Provisionsvorschau – PROBELAUF",15,true);
+  commands.push("0 0 0 rg");t(36,755,"Unverbindlich · keine Rechnungsfreigabe · keine Rechnung",10,true);
+  let yy=735;for(const l of wrap("Berater: "+name,76)){t(36,yy,l,11,true);yy-=14;}
+  t(36,yy,"Stand: "+date+" | Nur ausgewählte Positionen",10);yy-=18;
+  t(36,yy,"Kunde / Projekt",10,true);t(305,yy,"Netto",10,true);t(395,yy,"USt-Differenz",10,true);t(488,yy,"Brutto",10,true);line(yy-7);y=yy-22;
+ };
+ const finish=()=>{t(36,33,"Solar Universe · interne Berechnung · Seite "+(pages.length+1),9);pages.push(commands.join("\n"));};
+ start();
+ for(const r of rows){
+  const labels=[...wrap(r.customer,45),...wrap([r.projectNo,r.project].filter(Boolean).join(" – "),48)];
+  const notes=wrap(r.kind+" | "+r.note,95);
+  if(r.openNet||r.openGross)notes.push(...wrap("Bereits offen erfasst (nicht erneut enthalten): "+fmt(r.openNet)+" netto / "+fmt(r.openGross)+" brutto",95));
+  // Paginate long labels safely, including a continuation if necessary.
+  const need=labels.length*12+notes.length*11+16;
+  if(y-need<85&&y<650){finish();start();}
+  t(305,y,fmt(r.net),9,true);t(395,y,fmt(r.gross-r.net),9);t(488,y,fmt(r.gross),9,true);
+  for(let i=0;i<labels.length;i++){if(y<85){finish();start();}t(36,y,labels[i],i===0?10:9,i===0);y-=12;}
+  for(const note of notes){if(y<85){finish();start();}t(36,y,note,9);y-=11;}
+  line(y-2);y-=15;
+ }
+ if(y<168){finish();start();}
+ t(36,y,"Ausgewählte Positionen: "+rows.length,10,true);y-=18;
+ t(36,y,"Abschlagsprovisionen netto: "+fmt(sum(rows.filter(r=>!r.final),"net")));y-=15;
+ t(36,y,"Schlussprovisionen netto: "+fmt(sum(rows.filter(r=>r.final),"net")));y-=21;
+ const net=sum(rows,"net"),gross=sum(rows,"gross");
+ t(36,y,"Gesamt netto: "+fmt(net),12,true);y-=17;t(36,y,"USt-Differenz: "+fmt(gross-net),10);y-=18;t(36,y,"Gesamt brutto: "+fmt(gross),12,true);y-=18;
+ t(36,y,"Fälligkeit und steuerliche Behandlung vor Rechnungsstellung prüfen.",9);
+ finish();
+ const objs=["","<< /Type /Catalog /Pages 2 0 R >>","","<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>","<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"];
+ const kids=[];
+ for(const p of pages){
+  const id=objs.length;kids.push(id+" 0 R");
+  objs.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents "+(id+1)+" 0 R >>");
+  objs.push("<< /Length "+p.length+" >>\nstream\n"+p+"\nendstream");
+ }
+ objs[2]="<< /Type /Pages /Count "+pages.length+" /Kids ["+kids.join(" ")+"] >>";
+ let pdf="%PDF-1.4\n",offsets=[0];
+ for(let i=1;i<objs.length;i++){offsets.push(pdf.length);pdf+=i+" 0 obj\n"+objs[i]+"\nendobj\n";}
+ const xref=pdf.length;pdf+="xref\n0 "+objs.length+"\n0000000000 65535 f \n"+offsets.slice(1).map(o=>String(o).padStart(10,"0")+" 00000 n \n").join("")+"trailer\n<< /Size "+objs.length+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF\n";
+ return pdf;
+}
+function exportPdf(){
+ if(!allowed())return;
+ const mine=currentRows().filter(r=>r.advisorId===activeAdvisor),rows=chosen(mine);
+ if(!rows.length||rows.length!==selected.size){render();alert("Die Daten haben sich geändert. Bitte Auswahl erneut prüfen.");return;}
+ const name=state.advisors.find(a=>a.id===activeAdvisor)?.name||rows[0].advisorName;
+ const now=new Date(),date=now.toLocaleDateString("de-DE");
+ const blob=new Blob([makePdf(name,rows,date)],{type:"application/pdf"});
+ const url=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=url;a.download="SU_Provisionsvorschau_"+String(name).replace(/[^\p{L}\p{N}_-]+/gu,"_")+"_"+date.replace(/\./g,"-")+".pdf";
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+function reset(){selected.clear();activeAdvisor="";if(el("cpRows"))el("cpRows").replaceChildren();}
+window.commissionPreview={render,reset,allowed,buildRows,makePdf};
+el("cpAdvisor").onchange=()=>{selected.clear();activeAdvisor=el("cpAdvisor").value;render();};
+el("cpAll").onclick=()=>toggleAll(true);el("cpClear").onclick=()=>toggleAll(false);el("cpPdf").onclick=exportPdf;
+})();
+
+</script>
+<script>startCloudApp();</script>
 
 </body>
 </html>

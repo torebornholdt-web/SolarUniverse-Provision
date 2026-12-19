@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Solar Universe">
-<!-- Solar Universe Cloud v12.40 -->
+<!-- Solar Universe Cloud v12.41 -->
 <style>
 
 :root{--nav:#12376a;--nav2:#194a84;--orange:#ff850a;--blue:#0c2d68;--bg:#f3f6fa;--card:#fff;--line:#d9e2ee;--muted:#6b7a90;--green:#12995a;--red:#d52d2d}
@@ -901,7 +901,7 @@ tbody tr:hover{background:#f9fbfe!important}
         <button class="btn primary" id="saveSettings">Speichern</button>
       </div>
     </section>
-  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.40</span></div>
+  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.41</span></div>
 </main>
 </div>
 
@@ -2538,8 +2538,8 @@ function annualAdvisorGroups(advisors){
  return {get,groups:[...new Map([...byId.values()].map(g=>[g.key,g])).values()]};
 }
 function buildAnnualReport(customers,advisors,year,scope="year",mode="net",calculate=commission,advisorKey=""){
- const groups=annualAdvisorGroups(advisors),by=new Map(),warnings={unassigned:0,missingDate:0,invalid:0,overpaid:0,overpaidCents:0};
- const getRow=g=>{if(!by.has(g.key))by.set(g.key,{key:g.key,name:g.name,direct:0,difference:0,unassigned:0,paid:0,calcOpen:0,finalOpen:0,open:0});return by.get(g.key);};
+ const groups=annualAdvisorGroups(advisors),by=new Map(),warnings={unassigned:0,openUnassigned:0,missingDate:0,invalid:0,overpaid:0,overpaidCents:0};
+ const getRow=g=>{if(!by.has(g.key))by.set(g.key,{key:g.key,name:g.name,direct:0,difference:0,unassigned:0,paid:0,directOpen:0,differenceOpen:0,openUnassigned:0,open:0});return by.get(g.key);};
  groups.groups.filter(g=>!advisorKey||g.key===advisorKey).forEach(getRow);
  const isGross=mode==="gross",amount=p=>Number(p[isGross?"gross":"net"]||0);
  const yearOf=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||""))?Number(String(value).slice(0,4)):null;
@@ -2548,7 +2548,7 @@ function buildAnnualReport(customers,advisors,year,scope="year",mode="net",calcu
   const overhead=(c.overheadSnapshots||[]).filter(o=>o.advisorId).map(o=>groups.get(o.advisorId,o.name).key);
   const payments=c.payments||[];
   const projectInScope=!advisorKey||seller?.key===advisorKey||overhead.includes(advisorKey);
-  const paidByGroup=new Map();
+  const paidByGroup=new Map(),paidByRole=new Map();
   for(const p of payments){
    if(!isPaidStatus(p.status))continue;
    const g=groups.get(p.advisorId,p.advisorName),v=amount(p);
@@ -2556,14 +2556,15 @@ function buildAnnualReport(customers,advisors,year,scope="year",mode="net",calcu
    if(!Number.isFinite(v)){warnings.invalid++;continue;}
    const q=cents(v);
    paidByGroup.set(g.key,(paidByGroup.get(g.key)||0)+q);
-   if(yearOf(p.date)!==year){if(yearOf(p.date)===null)warnings.missingDate++;continue;}
-   const row=getRow(g);
    let role;
    if(p.advisorId&&p.advisorId===c.advisorId)role="direct";
    else if(p.advisorId&&(c.overheadSnapshots||[]).some(o=>o.advisorId===p.advisorId))role="difference";
    else if(seller?.key===g.key&&!overhead.includes(g.key))role="direct";
    else if(overhead.includes(g.key)&&seller?.key!==g.key)role="difference";
-   else{role="unassigned";warnings.unassigned++;}
+   else role="unassigned";
+   const roles=paidByRole.get(g.key)||{direct:0,difference:0,unassigned:0};roles[role]+=q;paidByRole.set(g.key,roles);
+   if(yearOf(p.date)!==year){if(yearOf(p.date)===null)warnings.missingDate++;continue;}
+   const row=getRow(g);if(role==="unassigned")warnings.unassigned++;
    row[role]+=q;row.paid+=q;
   }
   const status=String(c.status||"").trim().toLowerCase();
@@ -2581,32 +2582,48 @@ function buildAnnualReport(customers,advisors,year,scope="year",mode="net",calcu
    const g=groups.get(r.advisorId,r.name);
    if(advisorKey&&g.key!==advisorKey)continue;
    const v=Number(final?(isGross?r.grossFinal:r.netFinal):(isGross?r.grossCalc:r.netCalc));
-   if(!targets.has(g.key))targets.set(g.key,{g,value:0,invalid:false});
+   if(!targets.has(g.key))targets.set(g.key,{g,value:0,direct:0,difference:0,unknown:0,invalid:false,roles:new Set()});
    const target=targets.get(g.key);
-   if(!Number.isFinite(v))target.invalid=true;else target.value+=v;
+   const role=r.role==="Verkäufer"?"direct":r.role==="Overhead"?"difference":"unknown";
+   target.roles.add(role);
+   if(!Number.isFinite(v))target.invalid=true;else{target.value+=v;target[role]+=v;}
   }
   for(const [key,target] of targets){
    if(target.invalid){warnings.invalid++;continue;}
    const row=getRow(target.g),rest=cents(target.value)-(paidByGroup.get(key)||0);
    if(rest< -1){warnings.overpaid++;warnings.overpaidCents+=-rest;continue;}
    if(rest<=1)continue;
-   row[final?"finalOpen":"calcOpen"]+=rest;row.open+=rest;
+   // Preserve the existing per-project remainder exactly, including rounding.
+   // Classify by historical commission role, not project status.
+   if(target.roles.size===1&&target.roles.has("direct"))row.directOpen+=rest;
+   else if(target.roles.size===1&&target.roles.has("difference"))row.differenceOpen+=rest;
+   else if(target.roles.size===2&&target.roles.has("direct")&&target.roles.has("difference")){
+    const paid=paidByRole.get(key)||{direct:0,difference:0,unassigned:0};
+    const direct=cents(target.direct)-paid.direct,difference=cents(target.value)-cents(target.direct)-paid.difference;
+    if(paid.unassigned===0&&direct>=0&&difference>=0&&direct+difference===rest){
+     row.directOpen+=direct;row.differenceOpen+=difference;
+    }else{row.openUnassigned+=rest;warnings.openUnassigned++;}
+   }else{row.openUnassigned+=rest;warnings.openUnassigned++;}
+   row.open+=rest;
   }
  }
  const rows=[...by.values()].sort((a,b)=>a.name.localeCompare(b.name,"de"));
- const keys=["direct","difference","unassigned","paid","calcOpen","finalOpen","open"];
+ const keys=["direct","difference","unassigned","paid","directOpen","differenceOpen","openUnassigned","open"];
  const totals=Object.fromEntries(keys.map(k=>[k,sum(rows,k)]));
- return {rows,totals,warnings,year,scope,mode,advisorKey,hasUnassigned:warnings.unassigned>0};
+ return {rows,totals,warnings,year,scope,mode,advisorKey,hasUnassigned:warnings.unassigned>0,hasOpenUnassigned:warnings.openUnassigned>0};
 }
 function annualColumns(report){
  const cols=[["direct","Eigenprovision","gezahlt"],["difference","Differenzprov.","gezahlt"]];
- if(report.hasUnassigned)cols.push(["unassigned","Nicht zugeordnet","gezahlt"]);
- return [...cols,["paid","Gesamt","gezahlt"],["calcOpen","Kalkuliert","offen"],["finalOpen","Schluss","offen"],["open","Gesamt","offen"]];
+ if(report.hasUnassigned)cols.push(["unassigned","Unzugeordnet","gezahlt"]);
+ const openCols=[["directOpen","Eigenprovision","offen"],["differenceOpen","Differenzprov.","offen"]];
+ if(report.hasOpenUnassigned)openCols.push(["openUnassigned","Unzugeordnet","offen"]);
+ return [...cols,["paid","Gesamt","gezahlt"],...openCols,["open","Gesamt","offen"]];
 }
 function annualScopeText(r){return r.scope==="through"?"Aufträge bis einschließlich "+r.year:"Aufträge aus "+r.year;}
 function annualWarnings(r){
  const w=r.warnings,notes=[];
  if(w.unassigned)notes.push(w.unassigned+" Auszahlung(en) ohne eindeutige Provisionsart; in Gesamt gezahlt enthalten.");
+ if(w.openUnassigned)notes.push(w.openUnassigned+" offene Projektbeträge ohne eindeutige Provisionsart; in Gesamt offen enthalten.");
  if(w.missingDate)notes.push(w.missingDate+" Datensatz/Datensätze ohne gültiges Datum nicht dem Jahr zugeordnet.");
  if(w.invalid)notes.push(w.invalid+" Datensatz/Datensätze mit fehlender Berechnungsbasis; bitte prüfen.");
  if(w.overpaid)notes.push(w.overpaid+" negative Projekt-Restbeträge netto ("+fmt(w.overpaidCents)+") nicht mit offenen Ansprüchen verrechnet.");
@@ -2616,7 +2633,7 @@ function annualWarnings(r){
 function buildAnnualTaxReport(customers,advisors,year,scope="year",advisorKey="",calculate=commission){
  const net=buildAnnualReport(customers,advisors,year,scope,"net",calculate,advisorKey);
  const gross=buildAnnualReport(customers,advisors,year,scope,"gross",calculate,advisorKey);
- const keys=["direct","difference","unassigned","paid","calcOpen","finalOpen","open"];
+ const keys=["direct","difference","unassigned","paid","directOpen","differenceOpen","openUnassigned","open"];
  const by=new Map();
  for(const r of net.rows)by.set(r.key,{key:r.key,name:r.name,net:r,gross:null});
  for(const r of gross.rows){
@@ -2626,7 +2643,7 @@ function buildAnnualTaxReport(customers,advisors,year,scope="year",advisorKey=""
  const blank=()=>Object.fromEntries(keys.map(k=>[k,0]));
  const combine=(n,g)=>{n=n||blank();g=g||blank();return {net:n,gross:g,vat:Object.fromEntries(keys.map(k=>[k,g[k]-n[k]]))};};
  const rows=[...by.values()].map(r=>({key:r.key,name:r.name,...combine(r.net,r.gross)})).sort((a,b)=>a.name.localeCompare(b.name,"de"));
- return {...net,rows,totals:combine(net.totals,gross.totals),hasUnassigned:net.hasUnassigned||gross.hasUnassigned,grossWarnings:gross.warnings,advisorKey};
+ return {...net,rows,totals:combine(net.totals,gross.totals),hasUnassigned:net.hasUnassigned||gross.hasUnassigned,hasOpenUnassigned:net.hasOpenUnassigned||gross.hasOpenUnassigned,grossWarnings:gross.warnings,advisorKey};
 }
 function annualTaxWarnings(r){
  const notes=annualWarnings(r);
@@ -2664,7 +2681,7 @@ function makeAnnualPdf(report,date){
  const finish=()=>{line(44);t(left,29,"SolarUniverse GmbH · Jahresübersicht · keine Rechnung",9);t(right-53,29,"Seite "+(pages.length+1),9);pages.push(commands.join("\n"));};
  function ensure(n,table=true){if(y-n<65){finish();start(table);}}
  function drawSingle(row,c){
-  const total=c[0]==="paid"||c[0]==="open",label=({direct:"Eigenprovision gezahlt",difference:"Differenzprovision gezahlt",unassigned:"Nicht zugeordnet gezahlt",paid:"Gesamt gezahlt",calcOpen:"Kalkulierte Provision offen",finalOpen:"Schlussprovision offen",open:"Gesamt offen"})[c[0]];
+  const total=c[0]==="paid"||c[0]==="open",label=({direct:"Eigenprovision gezahlt",difference:"Differenzprovision gezahlt",unassigned:"Nicht zugeordnet gezahlt",paid:"Gesamt gezahlt",directOpen:"Eigenprovision offen",differenceOpen:"Differenzprovision offen",openUnassigned:"Nicht zugeordnet offen",open:"Gesamt offen"})[c[0]];
   ensure(29);
   if(total)fill(y-16,29);
   t(left+6,y,label,11,total);

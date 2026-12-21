@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Solar Universe">
-<!-- Solar Universe Cloud v12.45 -->
+<!-- Solar Universe Cloud v12.46 -->
 <style>
 
 :root{--nav:#12376a;--nav2:#194a84;--orange:#ff850a;--blue:#0c2d68;--bg:#f3f6fa;--card:#fff;--line:#d9e2ee;--muted:#6b7a90;--green:#12995a;--red:#d52d2d}
@@ -906,7 +906,7 @@ tbody tr:hover{background:#f9fbfe!important}
         <button class="btn primary" id="saveSettings">Speichern</button>
       </div>
     </section>
-  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.45</span></div>
+  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.46</span></div>
 </main>
 </div>
 
@@ -2316,24 +2316,30 @@ function buildRows(customers,settings,calculate=commission){
  }
  return result.sort((a,b)=>a.customer.localeCompare(b.customer,"de")||a.projectNo.localeCompare(b.projectNo,"de"));
 }
-function fingerprint(r){return JSON.stringify([r.net,r.gross,r.openNet,r.openGross,r.note,r.customer,r.project,r.projectNo,r.kind,r.origin]);}
-function currentRows(){return buildRows(state.customers,state.settings);}
+function fingerprint(r){return JSON.stringify([r.net,r.gross,r.openNet,r.openGross,r.note,r.customer,r.project,r.projectNo,r.kind,r.origin,r.reportGroup]);}
+function groupPreviewRows(rows,advisors){
+ const groups=annualAdvisorGroups(advisors),counts=new Map();
+ const grouped=rows.map(r=>({...r,reportGroup:groups.get(r.advisorId,r.advisorName).key,reportName:groups.get(r.advisorId,r.advisorName).name}));
+ for(const r of grouped){if(!r.selectable)continue;const key=JSON.stringify([r.projectId,r.reportGroup]);counts.set(key,(counts.get(key)||0)+1);}
+ return grouped.map(r=>r.selectable&&counts.get(JSON.stringify([r.projectId,r.reportGroup]))>1?{...r,selectable:false,note:"Klärfall – mehrere Beraterkarten für dasselbe Projekt"}:r);
+}
+function currentRows(){return groupPreviewRows(buildRows(state.customers,state.settings),state.advisors);}
 function chosen(rows){return rows.filter(r=>r.selectable&&selected.get(r.key)===fingerprint(r));}
 function td(tr,value){const cell=tr.insertCell();cell.textContent=value;return cell;}
 function render(){
  if(!allowed())return;
- const rows=currentRows(),names=new Map(state.advisors.map(a=>[a.id,a.name]));
- rows.forEach(r=>{if(!names.has(r.advisorId))names.set(r.advisorId,r.advisorName);});
+ const rows=currentRows(),names=new Map(annualAdvisorGroups(state.advisors).groups.map(g=>[g.key,g.name]));
+ rows.forEach(r=>{if(!names.has(r.reportGroup))names.set(r.reportGroup,r.reportName);});
  const sel=el("cpAdvisor");
  sel.replaceChildren();
  const empty=document.createElement("option");empty.value="";empty.textContent="Berater auswählen";sel.append(empty);
  [...names].sort((a,b)=>String(a[1]).localeCompare(String(b[1]),"de")).forEach(([id,name])=>{
-  const rr=rows.filter(r=>r.advisorId===id);
+  const rr=rows.filter(r=>r.reportGroup===id);
   const option=document.createElement("option");option.value=id;option.textContent=name+" ("+rr.filter(r=>r.selectable).length+" Vorschläge / offene Reste)";sel.append(option);
  });
  if(!names.has(activeAdvisor))activeAdvisor="";
  sel.value=activeAdvisor;
- const mine=rows.filter(r=>r.advisorId===activeAdvisor),body=el("cpRows");
+ const mine=rows.filter(r=>r.reportGroup===activeAdvisor),body=el("cpRows");
  const valid=new Map(mine.filter(r=>r.selectable).map(r=>[r.key,fingerprint(r)]));
  for(const [key,value] of selected)if(valid.get(key)!==value)selected.delete(key);
  body.replaceChildren();
@@ -2343,7 +2349,7 @@ function render(){
   cb.setAttribute("aria-label",r.customer+" "+r.kind+" auswählen");
   cb.onchange=()=>{if(cb.checked)selected.set(r.key,fingerprint(r));else selected.delete(r.key);updateTotals(mine);};cell.append(cb);
   const customer=td(tr,r.customer);
-  const detail=document.createElement("div");detail.className="muted";detail.textContent=[r.projectNo,r.project].filter(Boolean).join(" · ");customer.append(detail);
+  const detail=document.createElement("div");detail.className="muted";detail.textContent=[r.projectNo,r.project,r.advisorName!==r.reportName?r.advisorName:""] .filter(Boolean).join(" · ");customer.append(detail);
   td(tr,r.kind);td(tr,fmt(r.restNet));td(tr,fmt(r.openNet));td(tr,fmt(r.net));td(tr,fmt(r.gross));td(tr,r.note);
  }
  if(!mine.length){const cell=body.insertRow().insertCell();cell.colSpan=8;cell.className="muted";cell.textContent=activeAdvisor?"Keine offenen Provisionen oder Klärfälle.":"Bitte einen Berater auswählen.";}
@@ -2362,7 +2368,7 @@ function updateTotals(rows){
 }
 function toggleAll(on){
  if(!allowed()||bookingBusy||needsReload)return;
- selected.clear();if(on)for(const r of currentRows())if(r.advisorId===activeAdvisor&&r.selectable)selected.set(r.key,fingerprint(r));render();
+ selected.clear();if(on)for(const r of currentRows())if(r.reportGroup===activeAdvisor&&r.selectable)selected.set(r.key,fingerprint(r));render();
 }
 // Small offline PDF writer. All output is ASCII; WinAnsi characters are octal escapes.
 function pdfEscape(value){
@@ -2468,10 +2474,10 @@ async function verifyBooked(payload){
 }
 async function exportPdf(){
  if(!allowed()||bookingBusy||needsReload)return;
- const mine=currentRows().filter(r=>r.advisorId===activeAdvisor),rows=chosen(mine);
+ const mine=currentRows().filter(r=>r.reportGroup===activeAdvisor),rows=chosen(mine);
  if(!rows.length||rows.length!==selected.size){render();message("Die Daten haben sich geändert. Bitte Auswahl erneut prüfen.",true);return;}
  if(cloudSaveTimer!==null||cloudSaveInFlight||cloudSavePending){message("Eine andere Änderung wird noch gespeichert. Bitte kurz warten und erneut versuchen.",true);return;}
- const org=cloudOrgId,advisorId=activeAdvisor,name=state.advisors.find(a=>a.id===advisorId)?.name||rows[0].advisorName;
+ const org=cloudOrgId,advisorId=activeAdvisor,name=rows[0].reportName;
  const now=new Date(),date=now.toLocaleDateString("de-DE"),iso=localDate(now);
  let report,payload,reportId,confirmed=false,versions=null;
  bookingBusy=true;render();message("Offene Auszahlungen werden gespeichert …");
@@ -2496,7 +2502,7 @@ async function exportPdf(){
   if(validVersions&&payload.every(p=>state.customers.some(c=>c.id===p.projectId&&Number(c.projectVersion)===Number(p.projectVersion)))){
    for(const p of payload){
     const c=state.customers.find(x=>x.id===p.projectId);
-    if(!(c.payments||[]).some(x=>x.id===p.id))c.payments=[...(c.payments||[]),{id:p.id,advisorId:p.advisorId,advisorName:name,date:iso,type:p.type,gross:p.gross,net:p.net,status:"Offen"}];
+    if(!(c.payments||[]).some(x=>x.id===p.id))c.payments=[...(c.payments||[]),{id:p.id,advisorId:p.advisorId,advisorName:state.advisors.find(a=>a.id===p.advisorId)?.name||rows.find(r=>r.advisorId===p.advisorId)?.advisorName||name,date:iso,type:p.type,gross:p.gross,net:p.net,status:"Offen"}];
     c.projectVersion=Number(versions.find(v=>v.projectId===p.projectId).version);
    }
    saveLocal();

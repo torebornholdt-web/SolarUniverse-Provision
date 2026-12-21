@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Solar Universe">
-<!-- Solar Universe Cloud v12.41 -->
+<!-- Solar Universe Cloud v12.42 -->
 <style>
 
 :root{--nav:#12376a;--nav2:#194a84;--orange:#ff850a;--blue:#0c2d68;--bg:#f3f6fa;--card:#fff;--line:#d9e2ee;--muted:#6b7a90;--green:#12995a;--red:#d52d2d}
@@ -824,6 +824,11 @@ tbody tr:hover{background:#f9fbfe!important}
           <div style="min-width:180px;flex:1;max-width:320px"><label for="annualCommissionAdvisor">Berater</label><select id="annualCommissionAdvisor"><option value="">Alle Berater</option></select></div>
           <div style="min-width:110px"><label for="annualCommissionMode">Tabellenanzeige</label><select id="annualCommissionMode"><option value="net">Netto</option><option value="vat">MwSt.</option><option value="gross">Brutto</option></select></div>
         </div>
+        <div style="margin:14px 0 18px">
+          <h3 style="margin:0 0 8px">Abschlusskennzahlen</h3>
+          <div class="table-wrap"><table><thead><tr><th>Berater / Bereich</th><th>Abschlüsse</th><th>Auftragswert netto</th><th>Ø Auftragswert netto</th><th>Rohertrag nach Provisionen</th></tr></thead><tbody id="annualKpiRows"></tbody></table></div>
+          <p class="muted" style="line-height:1.55">Aufträge im ausgewählten Jahr, ohne Stornos; Auftragswerte und Rohertrag auf Kalkulationsbasis. Downline anhand der im Projekt gespeicherten Overhead-Zuordnung.</p>
+        </div>
         <div class="table-wrap"><table><thead id="annualCommissionHead"></thead><tbody id="annualCommissionRows"></tbody></table></div>
         <p id="annualCommissionNote" class="muted" style="line-height:1.55"></p>
         <p id="annualCommissionWarnings" role="status" class="muted"></p>
@@ -901,7 +906,7 @@ tbody tr:hover{background:#f9fbfe!important}
         <button class="btn primary" id="saveSettings">Speichern</button>
       </div>
     </section>
-  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.41</span></div>
+  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.42</span></div>
 </main>
 </div>
 
@@ -2630,6 +2635,54 @@ function annualWarnings(r){
  return notes;
 }
 
+
+function buildAnnualKpis(customers,advisors,year,advisorKey="",calculate=commission,calcEconomy=economy){
+ const groups=annualAdvisorGroups(advisors),by=new Map();
+ const blank=()=>({count:0,revenue:0,profit:0});
+ const get=g=>{if(!by.has(g.key))by.set(g.key,{key:g.key,name:g.name,own:blank(),downline:blank(),sources:new Map()});return by.get(g.key);};
+ const add=(target,revenue,profit)=>{target.count++;target.revenue+=revenue;target.profit+=profit;};
+ groups.groups.forEach(get);
+ const company=blank();
+ for(const c of customers){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(c.date||""))||Number(String(c.date).slice(0,4))!==year||String(c.status||"").trim().toLowerCase()==="storniert")continue;
+  const ec=calcEconomy(c,"calc");
+  if(!Number.isFinite(ec.vk)||ec.vk<=0||!Number.isFinite(ec.gp))continue;
+  const commissionNet=calculate(c).reduce((total,r)=>total+Number(r.netCalc),0);
+  if(!Number.isFinite(commissionNet))continue;
+  const revenue=cents(ec.vk),profit=cents(ec.gp-commissionNet);
+  const seller=c.advisorId?groups.get(c.advisorId):{key:"none",name:"Nicht zugeordnet"};
+  const own=get(seller);
+  add(own.own,revenue,profit);add(company,revenue,profit);
+  // Project snapshots retain the applicable hierarchy, even after tier changes.
+  // An advisor with multiple historical IDs is counted at most once per project.
+  const seen=new Set([seller.key]);
+  for(const o of c.overheadSnapshots||[]){
+   if(!o.advisorId||!(Number(o.rate)>0)||Number(c.stageSnapshot)===0)continue;
+   const g=groups.get(o.advisorId,o.name);
+   if(seen.has(g.key))continue;seen.add(g.key);
+   const higher=get(g);add(higher.downline,revenue,profit);
+   if(!higher.sources.has(seller.key))higher.sources.set(seller.key,{name:seller.name,...blank()});
+   add(higher.sources.get(seller.key),revenue,profit);
+  }
+ }
+ const rows=[...by.values()].filter(r=>!advisorKey||r.key===advisorKey).sort((a,b)=>a.name.localeCompare(b.name,"de")).map(r=>({...r,sources:[...r.sources.values()].sort((a,b)=>a.name.localeCompare(b.name,"de"))}));
+ return {rows,company};
+}
+function kpiValues(v){return [String(v.count),fmt(v.revenue),fmt(v.count?Math.round(v.revenue/v.count):0),fmt(v.profit)];}
+function annualKpiLines(report){
+ const out=[];
+ for(const a of report.kpis.rows){
+  if(report.advisorKey){
+   out.push({label:"Eigene Abschlüsse",data:a.own,bold:true},{label:"Downline gesamt",data:a.downline,bold:true});
+   for(const src of a.sources)out.push({label:"  "+src.name,data:src});
+  }else{
+   out.push({label:a.name,scope:"Eigene",data:a.own},{label:"",scope:"Downline",data:a.downline});
+  }
+ }
+ if(report.advisorKey&&!out.length){const zero={count:0,revenue:0,profit:0};out.push({label:"Eigene Abschlüsse",data:zero,bold:true},{label:"Downline gesamt",data:zero,bold:true});}
+ if(!report.advisorKey)out.push({label:"Unternehmen gesamt",scope:"Einmalig",data:report.kpis.company,bold:true});
+ return out;
+}
 function buildAnnualTaxReport(customers,advisors,year,scope="year",advisorKey="",calculate=commission){
  const net=buildAnnualReport(customers,advisors,year,scope,"net",calculate,advisorKey);
  const gross=buildAnnualReport(customers,advisors,year,scope,"gross",calculate,advisorKey);
@@ -2643,7 +2696,7 @@ function buildAnnualTaxReport(customers,advisors,year,scope="year",advisorKey=""
  const blank=()=>Object.fromEntries(keys.map(k=>[k,0]));
  const combine=(n,g)=>{n=n||blank();g=g||blank();return {net:n,gross:g,vat:Object.fromEntries(keys.map(k=>[k,g[k]-n[k]]))};};
  const rows=[...by.values()].map(r=>({key:r.key,name:r.name,...combine(r.net,r.gross)})).sort((a,b)=>a.name.localeCompare(b.name,"de"));
- return {...net,rows,totals:combine(net.totals,gross.totals),hasUnassigned:net.hasUnassigned||gross.hasUnassigned,hasOpenUnassigned:net.hasOpenUnassigned||gross.hasOpenUnassigned,grossWarnings:gross.warnings,advisorKey};
+ return {...net,rows,kpis:buildAnnualKpis(customers,advisors,year,advisorKey,calculate),totals:combine(net.totals,gross.totals),hasUnassigned:net.hasUnassigned||gross.hasUnassigned,hasOpenUnassigned:net.hasOpenUnassigned||gross.hasOpenUnassigned,grossWarnings:gross.warnings,advisorKey};
 }
 function annualTaxWarnings(r){
  const notes=annualWarnings(r);
@@ -2670,14 +2723,15 @@ function makeAnnualPdf(report,date){
   if(single){for(const l of wrap("Berater: "+(report.rows[0]?.name||"Nicht zugeordnet"),75)){t(left,yy,l,12,true);yy-=15;}}
   t(left,yy,"Erstellt am "+date+" | Auszahlungen im Kalenderjahr "+report.year,10);yy-=15;
   for(const l of wrap("Offene Provisionen: "+annualScopeText(report)+" · aktueller Stand",single?90:135)){t(left,yy,l,10);yy-=15;}
-  if(table){
+  if(table)commissionHeader(yy);else y=yy-8;
+ };
+ function commissionHeader(yy){
    fill(yy-18,27);
    if(single){t(left+6,yy-7,"Provisionsart",10,true);t(299,yy-7,"Netto",10,true);t(388,yy-7,"MwSt.",10,true);t(477,yy-7,"Brutto",10,true);}
    else{t(left+6,yy-7,"Berater",10,true);t(left+nameWidth,yy-7,"Beträge",9,true);
     cols.forEach((c,i)=>{const x=left+nameWidth+unitWidth+i*colWidth+2;t(x,yy-2,c[1],8.5,true);t(x,yy-14,c[2],8.5);});}
    commands.push("0 0 0 rg");line(yy-18);y=yy-36;
-  }else y=yy-8;
- };
+ }
  const finish=()=>{line(44);t(left,29,"SolarUniverse GmbH · Jahresübersicht · keine Rechnung",9);t(right-53,29,"Seite "+(pages.length+1),9);pages.push(commands.join("\n"));};
  function ensure(n,table=true){if(y-n<65){finish();start(table);}}
  function drawSingle(row,c){
@@ -2700,9 +2754,39 @@ function makeAnnualPdf(report,date){
   }
   commands.push("0 0 0 rg");line(y-rowHeight+10);y-=rowHeight;
  }
- start();
- if(single){const row=report.rows[0]||report.totals;cols.forEach(c=>drawSingle(row,c));}
- else{report.rows.forEach(r=>drawGroup(r));drawGroup({...report.totals,name:"Gesamt"},true);}
+ function kpiHeader(){
+  commands.push("0.05 0.18 0.40 rg");t(left,y,"Abschlusskennzahlen "+report.year,12,true);y-=17;
+  const x=single?[188,240,348,450]:[310,390,520,650];
+  fill(y-18,29);t(left+6,y-4,single?"Bereich":"Berater / Bereich",9,true);
+  if(!single)t(215,y-4,"Zuordnung",9,true);
+  t(x[0],y-4,"Abschlüsse",8.5,true);
+  t(x[1],y-3,"Auftragswert",8.5,true);t(x[1],y-14,"netto",8.5);
+  t(x[2],y-3,"Ø Auftragswert",8.5,true);t(x[2],y-14,"netto",8.5);
+  t(x[3],y-3,"Rohertrag",8.5,true);t(x[3],y-14,"nach Prov.",8.5);
+  commands.push("0 0 0 rg");line(y-18);y-=35;
+ }
+ function drawKpis(){
+  kpiHeader();
+  const x=single?[188,240,348,450]:[310,390,520,650];
+  for(const row of annualKpiLines(report)){
+   const labels=wrap(row.label,single?24:29),rh=Math.max(24,labels.length*11+11);
+   if(y-rh<65){finish();start(false);kpiHeader();}
+   if(row.bold)fill(y-rh+10,rh);
+   labels.forEach((l,i)=>t(left+6,y-i*11,l,9,!!row.bold));
+   if(!single)t(215,y,row.scope||"",9,!!row.bold);
+   kpiValues(row.data).forEach((v,i)=>t(x[i],y,v,9,!!row.bold));
+   commands.push("0 0 0 rg");line(y-rh+10);y-=rh;
+  }
+  const shortNotes=["Aufträge nach Abschlussdatum im gewählten Jahr, ohne Stornos.","Downline nach gespeicherter Overhead-Zuordnung; Rohertrag auf Kalkulationsbasis."];
+  for(const l of shortNotes){if(y<65){finish();start(false);}t(left,y-2,l,8.5);y-=12;}
+  y-=8;
+ }
+ start(false);drawKpis();
+ if(single){
+  if(y-58<65){finish();start();}else commissionHeader(y-5);
+  const row=report.rows[0]||report.totals;cols.forEach(c=>drawSingle(row,c));
+ }
+ else{finish();start();report.rows.forEach(r=>drawGroup(r));drawGroup({...report.totals,name:"Gesamt"},true);}
  const notes=[
   "Die offenen Provisionen entsprechen dem aktuellen Berechnungsstand.",
   "Nachträgliche Änderungen am Projekt können eine Anpassung der Provisionen erforderlich machen."
@@ -2729,7 +2813,7 @@ function makeAnnualPdf(report,date){
 }
 
 function hideAnnual(){
- el("annualCommissionCard").hidden=true;el("annualCommissionRows").replaceChildren();el("annualCommissionHead").replaceChildren();el("annualCommissionWarnings").textContent="";
+ el("annualCommissionCard").hidden=true;el("annualKpiRows").replaceChildren();el("annualCommissionRows").replaceChildren();el("annualCommissionHead").replaceChildren();el("annualCommissionWarnings").textContent="";
 }
 function annualReportFromUI(){return buildAnnualTaxReport(state.customers,state.advisors,Number(el("annualCommissionYear").value),el("annualCommissionScope").value,el("annualCommissionAdvisor").value);}
 function renderAnnual(){
@@ -2751,6 +2835,11 @@ function renderAnnual(){
  for(const r of [...report.rows,...(report.advisorKey?[]:[{name:"Gesamt",...report.totals,total:true}])]){
   const tr=body.insertRow();if(r.total)tr.className="total-row";
   td(tr,r.name);cols.forEach(c=>td(tr,fmt(r[mode][c[0]])));
+ }
+ const kpiBody=el("annualKpiRows");kpiBody.replaceChildren();
+ for(const row of annualKpiLines(report)){
+  const tr=kpiBody.insertRow();if(row.bold)tr.className="total-row";
+  td(tr,report.advisorKey?row.label:[row.label,row.scope].filter(Boolean).join(" · "));kpiValues(row.data).forEach(v=>td(tr,v));
  }
  el("annualCommissionPdf").textContent=report.advisorKey?"Einzelreport als PDF":"Gesamtreport als PDF";
  el("annualCommissionNote").textContent="Gezahlt: Auszahlungsdatum im gewählten Jahr. Offen: "+annualScopeText(report)+", aktuelles Soll abzüglich aller Zahlungen; bereits offen erfasste Beträge sind enthalten. Laufende Projekte kalkuliert, abgeschlossene nach Ist-Werten. MwSt. = Brutto minus Netto. Keine Verrechnung von Überzahlungen zwischen Projekten.";

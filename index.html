@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Solar Universe">
-<!-- Solar Universe Cloud v12.46 -->
+<!-- Solar Universe Cloud v12.47 -->
 <style>
 
 :root{--nav:#12376a;--nav2:#194a84;--orange:#ff850a;--blue:#0c2d68;--bg:#f3f6fa;--card:#fff;--line:#d9e2ee;--muted:#6b7a90;--green:#12995a;--red:#d52d2d}
@@ -906,7 +906,7 @@ tbody tr:hover{background:#f9fbfe!important}
         <button class="btn primary" id="saveSettings">Speichern</button>
       </div>
     </section>
-  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.46</span></div>
+  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.47</span></div>
 </main>
 </div>
 
@@ -2308,9 +2308,9 @@ function buildRows(customers,settings,calculate=commission){
     note="Vorschlag – Projektstatus prüfen"+(pending.length?"; offene Buchung vorhanden":"");
    }
    result.push({key:JSON.stringify([c.id,r.advisorId]),projectId:c.id,advisorId:r.advisorId,advisorName:r.name,
-    customer:String(c.customer||"Unbekannt"),project:String(c.projectName||""),projectNo:String(c.projectNo||""),
+    sellerId:c.advisorId,customer:String(c.customer||"Unbekannt"),project:String(c.projectName||""),projectNo:String(c.projectNo||""),
     kind:final?"Schlussprovision":Math.round(Number(settings.first)*100)+" % Abschlag",
-    origin:r.role==="Verkäufer"?"Eigenprovision":r.role==="Overhead"?"Differenzprovision (Downline)":"Herkunft nicht zugeordnet",
+    origin:r.role==="Verkäufer"?"Eigenprovision":r.role==="Overhead"?"Differenzprovision":"Herkunft nicht zugeordnet",
     final,selectable,note,net,gross,openNet,openGross,restNet,restGross});
   }
  }
@@ -2319,7 +2319,7 @@ function buildRows(customers,settings,calculate=commission){
 function fingerprint(r){return JSON.stringify([r.net,r.gross,r.openNet,r.openGross,r.note,r.customer,r.project,r.projectNo,r.kind,r.origin,r.reportGroup]);}
 function groupPreviewRows(rows,advisors){
  const groups=annualAdvisorGroups(advisors),counts=new Map();
- const grouped=rows.map(r=>({...r,reportGroup:groups.get(r.advisorId,r.advisorName).key,reportName:groups.get(r.advisorId,r.advisorName).name}));
+ const grouped=rows.map(r=>({...r,origin:r.origin==="Differenzprovision"?r.origin+" – "+groups.get(r.sellerId).name:r.origin,reportGroup:groups.get(r.advisorId,r.advisorName).key,reportName:groups.get(r.advisorId,r.advisorName).name}));
  for(const r of grouped){if(!r.selectable)continue;const key=JSON.stringify([r.projectId,r.reportGroup]);counts.set(key,(counts.get(key)||0)+1);}
  return grouped.map(r=>r.selectable&&counts.get(JSON.stringify([r.projectId,r.reportGroup]))>1?{...r,selectable:false,note:"Klärfall – mehrere Beraterkarten für dasselbe Projekt"}:r);
 }
@@ -2416,7 +2416,7 @@ function makePdf(name,rows,date,reportRef="",vatRate=0.19){
  start();
  for(const r of rows){
   const labels=[...wrap(r.customer,45),...(r.project?wrap(r.project,48):[])];
-  const notes=wrap((r.final?"Abschlussprovision":"Teilprovision")+" · "+(r.origin||"Herkunft nicht zugeordnet"),50);
+  const notes=wrap((r.final?"Abschlussprovision":String(r.kind||"80 % Abschlag").replace(/Abschlag$/,"Teilprovision"))+" · "+(r.origin||"Herkunft nicht zugeordnet"),95);
   // Paginate long labels safely, including a continuation if necessary.
   const need=labels.length*12+notes.length*11+16;
   if(y-need<85&&y<650){finish();start();}

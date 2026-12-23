@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Solar Universe">
-<!-- Solar Universe Cloud v12.51 -->
+<!-- Solar Universe Cloud v12.52 -->
 <style>
 
 :root{--nav:#12376a;--nav2:#194a84;--orange:#ff850a;--blue:#0c2d68;--bg:#f3f6fa;--card:#fff;--line:#d9e2ee;--muted:#6b7a90;--green:#12995a;--red:#d52d2d}
@@ -919,7 +919,7 @@ tbody tr:hover{background:#f9fbfe!important}
         <button class="btn primary" id="saveSettings">Speichern</button>
       </div>
     </section>
-  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.51</span></div>
+  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.52</span></div>
 </main>
 </div>
 
@@ -2840,23 +2840,26 @@ function buildCompletedCommission(customers,advisors,advisorKey,year=null,calcul
  const groups=annualAdvisorGroups(advisors),selected=groups.groups.find(g=>g.key===advisorKey),sections=new Map(),warnings=[];
  if(!selected)return {name:"",year,sections:[],warnings};
  const finiteCents=v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))?cents(v):null;
- const getSection=(final,seller)=>{const key=(final?"final":"running")+":"+seller.key;if(!sections.has(key))sections.set(key,{name:(final?"Abgeschlossen":"Laufend mit Teilzahlungen")+" – "+(seller.key===advisorKey?"Eigene Anlagen":"Overhead – "+seller.name),final,own:seller.key===advisorKey,rows:[]});return sections.get(key);};
+ const getSection=(final,seller,prior=false,unassigned=false)=>{const type=prior?"prior":final?"final":"running",key=type+":"+(unassigned?"unassigned":seller.key);if(!sections.has(key))sections.set(key,{name:(prior?"Auszahlungen "+year+" aus Vorjahren":final?"Abgeschlossen":"Laufend mit Teilzahlungen")+" – "+(unassigned?"Nicht zugeordnet":seller.key===advisorKey?"Eigene Anlagen":"Overhead – "+seller.name),prior,final,own:seller.key===advisorKey,rows:[]});return sections.get(key);};
  for(const c of customers){
   const status=String(c.status||"").trim().toLowerCase(),final=status==="abgeschlossen";
-  if(status==="storniert")continue;
-  if(year!==null&&String(c.date||"").slice(0,4)!==String(year))continue;
+  const orderDate=String(c.date||""),orderYear=/^\d{4}-\d{2}-\d{2}$/.test(orderDate)?Number(orderDate.slice(0,4)):null;
+  const prior=year!==null&&orderYear!==null&&orderYear<year;
+  if(status==="storniert"&&!prior)continue;
+  if(year!==null&&!prior&&orderYear!==year)continue;
   const seller=groups.get(c.advisorId),isOwn=seller.key===advisorKey;
   const overIds=new Set((c.overheadSnapshots||[]).filter(o=>o.advisorId&&Number(o.rate)>0&&groups.get(o.advisorId,o.name).key===advisorKey).map(o=>o.advisorId));
   const isOver=overIds.size>0;
-  if(!isOwn&&!isOver)continue;
+  if(!isOwn&&!isOver&&!prior)continue;
   const customer=String(c.customer||"Unbekannter Kunde"),side=final?"actual":"calc";
   let vk=null;
   if(c[side]&&Number(c[side].vk)>0)vk=finiteCents(calcEconomy(c,side).vk);
-  const relevant=(c.payments||[]).filter(p=>isPaidStatus(p.status)&&groups.get(p.advisorId,p.advisorName).key===advisorKey);
-  if(!final&&!relevant.some(p=>Number(p.net)>0||Number(p.gross)>0))continue;
+  const relevant=(c.payments||[]).filter(p=>isPaidStatus(p.status)&&groups.get(p.advisorId,p.advisorName).key===advisorKey&&(!prior||(/^\d{4}-\d{2}-\d{2}$/.test(String(p.date||""))&&Number(String(p.date).slice(0,4))===year)));
+  if(prior&&!relevant.length)continue;
+  if(!prior&&!final&&!relevant.some(p=>Number(p.net)>0||Number(p.gross)>0))continue;
   let paid=0,target=0,invalidPaid=false,invalidTarget=vk===null||isOwn&&isOver;
   for(const p of relevant){const value=finiteCents(p.net);if(value===null)invalidPaid=true;else paid+=value;}
-  if(!invalidTarget){
+  if(!prior&&!invalidTarget){
    for(const r of calculate(c)){
     if(groups.get(r.advisorId,r.name).key!==advisorKey)continue;
     if(!(isOwn&&r.role==="Verkäufer"||isOver&&r.role==="Overhead"))continue;
@@ -2864,11 +2867,11 @@ function buildCompletedCommission(customers,advisors,advisorKey,year=null,calcul
     if(finiteCents(value)===null)invalidTarget=true;else target+=Number(value);
    }
   }
-  const expected=invalidTarget||invalidPaid?null:Math.max(0,cents(target)-paid);
-  if(vk===null||invalidPaid||invalidTarget)warnings.push(customer);
-  getSection(final,seller).rows.push({customer,vk,paid:invalidPaid?null:paid,expected});
+  const expected=prior||invalidTarget||invalidPaid?null:Math.max(0,cents(target)-paid);
+  if(vk===null||invalidPaid||(!prior&&invalidTarget))warnings.push(customer);
+  getSection(final,seller,prior,!isOwn&&!isOver).rows.push({customer,vk,paid:invalidPaid?null:paid,expected});
  }
- const list=[...sections.values()].sort((a,b)=>Number(b.final)-Number(a.final)||Number(b.own)-Number(a.own)||a.name.localeCompare(b.name,"de"));
+ const list=[...sections.values()].sort((a,b)=>Number(a.prior)-Number(b.prior)||Number(b.final)-Number(a.final)||Number(b.own)-Number(a.own)||a.name.localeCompare(b.name,"de"));
  list.forEach(section=>section.rows.sort((a,b)=>a.customer.localeCompare(b.customer,"de")));
  return {name:selected.name,year,sections:list,warnings:[...new Set(warnings)]};
 }
@@ -2889,29 +2892,29 @@ function makeCompletedPdf(report,date){
   t(36,yy,"Erstellt am "+date,10);y=yy-27;
  };
  const finish=()=>{line(48);t(36,33,"SolarUniverse GmbH · Übersicht · Keine Rechnung",9);t(490,33,"Seite "+(pages.length+1),9);pages.push(commands.join("\n"));};
- function sectionHeader(name){
-  commands.push("0.05 0.18 0.40 rg");for(const l of wrap(name,75)){t(36,y,l,12,true);y-=15;}
-  fill(y-20,32);t(42,y-5,"Kunde",10,true);t(263,y-5,"VK-Preis",9,true);t(263,y-16,"netto",9);t(355,y-5,"Ausgezahlt",9,true);t(355,y-16,"netto",9);t(455,y-5,"Noch zu erwarten",9,true);t(455,y-16,"netto",9);
+ function sectionHeader(section){
+  commands.push("0.05 0.18 0.40 rg");for(const l of wrap(section.name,75)){t(36,y,l,12,true);y-=15;}
+  fill(y-20,32);t(42,y-5,"Kunde",10,true);t(263,y-5,"VK-Preis",9,true);t(263,y-16,"netto",9);t(355,y-5,"Ausgezahlt",9,true);t(355,y-16,"netto",9);if(!section.prior){t(455,y-5,"Noch zu erwarten",9,true);t(455,y-16,"netto",9);}
   commands.push("0 0 0 rg");line(y-20);y-=37;
  }
- function drawRow(row,bold=false){
+ function drawRow(row,bold=false,prior=false){
   const labels=wrap(row.customer,40),height=Math.max(24,labels.length*12+12);
   if(bold)fill(y-height+10,height);
   labels.forEach((v,i)=>t(42,y-i*12,v,10,bold));
-  t(263,y,completedValue(row.vk),10,bold);t(355,y,completedValue(row.paid),10,bold);t(455,y,completedValue(row.expected),10,bold);
+  t(263,y,completedValue(row.vk),10,bold);t(355,y,completedValue(row.paid),10,bold);if(!prior)t(455,y,completedValue(row.expected),10,bold);
   commands.push("0 0 0 rg");line(y-height+10);y-=height;
  }
  start();
  for(const section of report.sections){
   if(y<150){finish();start();}
-  sectionHeader(section.name);
+  sectionHeader(section);
   if(!section.rows.length){t(42,y,"Keine passenden Anlagen.",10);y-=24;}
   for(const row of section.rows){
    const needed=Math.max(24,wrap(row.customer,40).length*12+12);
-   if(y-needed<82){finish();start();sectionHeader(section.name);}
-   drawRow(row);
+   if(y-needed<82){finish();start();sectionHeader(section);}
+   drawRow(row,false,section.prior);
   }
-  if(section.rows.length){if(y<90){finish();start();sectionHeader(section.name);}drawRow({customer:"Summe",...completedTotals(section.rows)},true);}
+  if(section.rows.length){if(y<90){finish();start();sectionHeader(section);}drawRow({customer:"Summe",...completedTotals(section.rows)},true,section.prior);}
   y-=14;
  }
  if(!report.sections.length){t(36,y,"Keine passenden Anlagen.",10);y-=25;}
@@ -2945,7 +2948,7 @@ function renderCompleted(){
  advisor.replaceChildren();option(advisor,"","Berater auswählen");groups.forEach(g=>option(advisor,g.key,g.name));
  advisor.value=groups.some(g=>g.key===oldAdvisor)?oldAdvisor:"";
  const now=new Date().getFullYear(),years=new Set([now]);
- for(const c of state.customers){const y=Number(String(c.date||"").slice(0,4));if(y>2000&&y<2100)years.add(y);}
+ for(const c of state.customers){for(const d of [c.date,...(c.payments||[]).map(p=>p.date)]){const y=Number(String(d||"").slice(0,4));if(y>2000&&y<2100)years.add(y);}}
  year.replaceChildren();option(year,"all","Alle Jahre");[...years].sort((a,b)=>b-a).forEach(y=>option(year,String(y),String(y)));
  year.value=oldYear==="all"||years.has(Number(oldYear))?oldYear:String(now);
  card.hidden=false;const report=completedReportFromUI(),body=el("completedCommissionRows");body.replaceChildren();
@@ -2953,8 +2956,8 @@ function renderCompleted(){
  for(const section of report.sections){
   const heading=body.insertRow(),cell=heading.insertCell();heading.className="total-row";cell.colSpan=4;cell.textContent=section.name;
   if(!section.rows.length){const c=body.insertRow().insertCell();c.colSpan=4;c.textContent="Keine passenden Anlagen.";}
-  for(const row of section.rows){const tr=body.insertRow();td(tr,row.customer);td(tr,completedValue(row.vk));td(tr,completedValue(row.paid));td(tr,completedValue(row.expected));}
-  if(section.rows.length){const total=completedTotals(section.rows),tr=body.insertRow();tr.className="total-row";td(tr,"Summe");td(tr,completedValue(total.vk));td(tr,completedValue(total.paid));td(tr,completedValue(total.expected));}
+  for(const row of section.rows){const tr=body.insertRow();td(tr,row.customer);td(tr,completedValue(row.vk));td(tr,completedValue(row.paid));td(tr,section.prior?"":completedValue(row.expected));}
+  if(section.rows.length){const total=completedTotals(section.rows),tr=body.insertRow();tr.className="total-row";td(tr,"Summe");td(tr,completedValue(total.vk));td(tr,completedValue(total.paid));td(tr,section.prior?"":completedValue(total.expected));}
  }
  el("completedCommissionNote").textContent=!report.name?"Bitte einen Berater auswählen.":(report.sections.length?"":"Keine passenden Anlagen. ")+completedForecastNote+(report.warnings.length?" – = fehlende oder nicht eindeutig zuordenbare Werte.":"");
 }

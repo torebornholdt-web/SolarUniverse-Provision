@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Solar Universe">
-<!-- Solar Universe Cloud v12.52 -->
+<!-- Solar Universe Cloud v12.53 -->
 <style>
 
 :root{--nav:#12376a;--nav2:#194a84;--orange:#ff850a;--blue:#0c2d68;--bg:#f3f6fa;--card:#fff;--line:#d9e2ee;--muted:#6b7a90;--green:#12995a;--red:#d52d2d}
@@ -843,7 +843,8 @@ tbody tr:hover{background:#f9fbfe!important}
           <div style="min-width:180px;flex:1;max-width:320px"><label for="completedCommissionAdvisor">Berater</label><select id="completedCommissionAdvisor"></select></div>
           <div style="min-width:140px"><label for="completedCommissionYear">Auftragsjahr</label><select id="completedCommissionYear"></select></div>
         </div>
-        <div class="table-wrap"><table><thead><tr><th>Kunde</th><th>VK-Preis netto</th><th>Provision ausgezahlt netto</th><th>Noch zu erwarten netto</th></tr></thead><tbody id="completedCommissionRows"></tbody></table></div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px"><button type="button" class="btn ghost" id="completedSelectAll" disabled>Alle ohne Klärfälle auswählen</button><button type="button" class="btn ghost" id="completedSelectNone" disabled>Auswahl aufheben</button><span id="completedSelectionCount" class="muted" role="status"></span></div>
+        <div class="table-wrap"><table><thead><tr><th>PDF</th><th>Kunde</th><th>VK-Preis netto</th><th>Provision ausgezahlt netto</th><th>Noch zu erwarten netto</th></tr></thead><tbody id="completedCommissionRows"></tbody></table></div>
         <p id="completedCommissionNote" class="muted"></p>
       </div>
       <div class="card" style="margin-top:14px">
@@ -919,7 +920,7 @@ tbody tr:hover{background:#f9fbfe!important}
         <button class="btn primary" id="saveSettings">Speichern</button>
       </div>
     </section>
-  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.52</span></div>
+  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.53</span></div>
 </main>
 </div>
 
@@ -2869,7 +2870,7 @@ function buildCompletedCommission(customers,advisors,advisorKey,year=null,calcul
   }
   const expected=prior||invalidTarget||invalidPaid?null:Math.max(0,cents(target)-paid);
   if(vk===null||invalidPaid||(!prior&&invalidTarget))warnings.push(customer);
-  getSection(final,seller,prior,!isOwn&&!isOver).rows.push({customer,vk,paid:invalidPaid?null:paid,expected});
+  getSection(final,seller,prior,!isOwn&&!isOver).rows.push({projectId:c.id,customer,vk,paid:invalidPaid?null:paid,expected});
  }
  const list=[...sections.values()].sort((a,b)=>Number(a.prior)-Number(b.prior)||Number(b.final)-Number(a.final)||Number(b.own)-Number(a.own)||a.name.localeCompare(b.name,"de"));
  list.forEach(section=>section.rows.sort((a,b)=>a.customer.localeCompare(b.customer,"de")));
@@ -2936,6 +2937,21 @@ function makeCompletedPdf(report,date){
  const xref=pdf.length;pdf+="xref\n0 "+objs.length+"\n0000000000 65535 f \n"+offsets.slice(1).map(o=>String(o).padStart(10,"0")+" 00000 n \n").join("")+"trailer\n<< /Size "+objs.length+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF\n";
  return pdf;
 }
+const completedSelection=new Map();let completedSelectionContext="";
+function completedRowId(section,row){return JSON.stringify([section.name,row.projectId]);}
+function completedRowFingerprint(section,row){return JSON.stringify([row.vk,row.paid,section.prior?null:row.expected]);}
+function completedRowDefault(section,row){return [row.vk,row.paid,...(section.prior?[]:[row.expected])].every(v=>Number.isFinite(v)&&v>=0);}
+function syncCompletedSelection(report,context){
+ if(completedSelectionContext!==context){completedSelection.clear();completedSelectionContext=context;}
+ const ids=new Set();for(const section of report.sections)for(const row of section.rows){const key=completedRowId(section,row),fingerprint=completedRowFingerprint(section,row);ids.add(key);if(completedSelection.get(key)?.fingerprint!==fingerprint)completedSelection.set(key,{fingerprint,checked:completedRowDefault(section,row)});}
+ for(const key of completedSelection.keys())if(!ids.has(key))completedSelection.delete(key);
+}
+function completedSelected(section,row){return completedSelection.get(completedRowId(section,row))?.checked===true;}
+function chooseCompleted(report,selectValid){for(const section of report.sections)for(const row of section.rows){completedSelection.set(completedRowId(section,row),{fingerprint:completedRowFingerprint(section,row),checked:selectValid&&completedRowDefault(section,row)});}}
+function selectedCompletedReport(report){
+ const sections=report.sections.map(section=>({...section,rows:section.rows.filter(r=>completedSelected(section,r))})).filter(section=>section.rows.length);
+ const warnings=[...new Set(sections.flatMap(section=>section.rows.filter(r=>[r.vk,r.paid,...(section.prior?[]:[r.expected])].some(v=>v===null)).map(r=>r.customer)))];return {...report,sections,warnings};
+}
 function completedReportFromUI(){
  const value=el("completedCommissionYear").value;
  return buildCompletedCommission(state.customers,state.advisors,el("completedCommissionAdvisor").value,value==="all"?null:Number(value));
@@ -2952,24 +2968,26 @@ function renderCompleted(){
  year.replaceChildren();option(year,"all","Alle Jahre");[...years].sort((a,b)=>b-a).forEach(y=>option(year,String(y),String(y)));
  year.value=oldYear==="all"||years.has(Number(oldYear))?oldYear:String(now);
  card.hidden=false;const report=completedReportFromUI(),body=el("completedCommissionRows");body.replaceChildren();
- el("completedCommissionPdf").disabled=!report.name;
+ syncCompletedSelection(report,JSON.stringify([advisor.value,year.value]));
+ const allCount=report.sections.reduce((n,section)=>n+section.rows.length,0),selectedCount=report.sections.reduce((n,section)=>n+section.rows.filter(r=>completedSelected(section,r)).length,0);
+ el("completedCommissionPdf").disabled=!report.name||!selectedCount;el("completedSelectAll").disabled=!allCount;el("completedSelectNone").disabled=!selectedCount;
+ el("completedSelectionCount").textContent=report.name?selectedCount+" / "+allCount+" Positionen für PDF":"";
  for(const section of report.sections){
-  const heading=body.insertRow(),cell=heading.insertCell();heading.className="total-row";cell.colSpan=4;cell.textContent=section.name;
-  if(!section.rows.length){const c=body.insertRow().insertCell();c.colSpan=4;c.textContent="Keine passenden Anlagen.";}
-  for(const row of section.rows){const tr=body.insertRow();td(tr,row.customer);td(tr,completedValue(row.vk));td(tr,completedValue(row.paid));td(tr,section.prior?"":completedValue(row.expected));}
-  if(section.rows.length){const total=completedTotals(section.rows),tr=body.insertRow();tr.className="total-row";td(tr,"Summe");td(tr,completedValue(total.vk));td(tr,completedValue(total.paid));td(tr,section.prior?"":completedValue(total.expected));}
+  const heading=body.insertRow(),cell=heading.insertCell();heading.className="total-row";cell.colSpan=5;cell.textContent=section.name;
+  for(const row of section.rows){const tr=body.insertRow(),cell=tr.insertCell(),cb=document.createElement("input");cb.type="checkbox";cb.checked=completedSelected(section,row);cb.setAttribute("aria-label",row.customer+" in PDF aufnehmen");cb.title=completedRowDefault(section,row)?"In PDF aufnehmen":"Klärfall: fehlender oder negativer Betrag";cb.onchange=()=>{completedSelection.set(completedRowId(section,row),{fingerprint:completedRowFingerprint(section,row),checked:cb.checked});renderCompleted();};cell.append(cb);td(tr,row.customer);td(tr,completedValue(row.vk));td(tr,completedValue(row.paid));td(tr,section.prior?"":completedValue(row.expected));}
+  const picked=section.rows.filter(r=>completedSelected(section,r));if(picked.length){const total=completedTotals(picked),tr=body.insertRow();tr.className="total-row";td(tr,"");td(tr,"Summe Auswahl");td(tr,completedValue(total.vk));td(tr,completedValue(total.paid));td(tr,section.prior?"":completedValue(total.expected));}
  }
- el("completedCommissionNote").textContent=!report.name?"Bitte einen Berater auswählen.":(report.sections.length?"":"Keine passenden Anlagen. ")+completedForecastNote+(report.warnings.length?" – = fehlende oder nicht eindeutig zuordenbare Werte.":"");
+ el("completedCommissionNote").textContent=!report.name?"Bitte einen Berater auswählen.":(report.sections.length?"":"Keine passenden Anlagen. ")+completedForecastNote+" Fehlende oder negative Beträge sind standardmäßig nicht ausgewählt."+(report.warnings.length?" – = fehlende oder nicht eindeutig zuordenbare Werte.":"");
 }
 function exportCompleted(){
  if(!allowed())return;
- const report=completedReportFromUI();if(!report.name)return;
+ const fullReport=completedReportFromUI();syncCompletedSelection(fullReport,JSON.stringify([el("completedCommissionAdvisor").value,el("completedCommissionYear").value]));const report=selectedCompletedReport(fullReport);if(!report.name||!report.sections.length)return;
  const name=report.name.replace(/[^\p{L}\p{N}_-]+/gu,"_");
  downloadReport({blob:new Blob([makeCompletedPdf(report,new Date().toLocaleDateString("de-DE"))],{type:"application/pdf"}),filename:"SU_Anlagen_Provisionen_"+(report.year||"Alle_Jahre")+"_"+name+".pdf"});
 }
 
 function hideAnnual(){
- el("completedCommissionCard").hidden=true;el("completedCommissionRows").replaceChildren();el("completedCommissionNote").textContent="";
+ completedSelection.clear();completedSelectionContext="";el("completedCommissionCard").hidden=true;el("completedCommissionRows").replaceChildren();el("completedCommissionNote").textContent="";el("completedSelectionCount").textContent="";
  el("annualCommissionCard").hidden=true;el("annualKpiRows").replaceChildren();el("annualCommissionRows").replaceChildren();el("annualCommissionHead").replaceChildren();el("annualCommissionWarnings").textContent="";
 }
 function annualReportFromUI(){return buildAnnualTaxReport(state.customers,state.advisors,Number(el("annualCommissionYear").value),el("annualCommissionScope").value,el("annualCommissionAdvisor").value);}
@@ -3016,6 +3034,8 @@ for(const id of ["annualCommissionYear","annualCommissionScope","annualCommissio
 el("annualCommissionPdf").onclick=exportAnnual;
 for(const id of ["completedCommissionAdvisor","completedCommissionYear"])el(id).onchange=renderCompleted;
 el("completedCommissionPdf").onclick=exportCompleted;
+el("completedSelectAll").onclick=()=>{if(!allowed())return;const report=completedReportFromUI();chooseCompleted(report,true);renderCompleted();};
+el("completedSelectNone").onclick=()=>{if(!allowed())return;const report=completedReportFromUI();chooseCompleted(report,false);renderCompleted();};
 
 window.commissionPreview={render,reset,allowed,buildRows,makePdf,makeBookingRows,payoutSnapshot};
 el("cpAdvisor").onchange=()=>{if(bookingBusy||needsReload)return;selected.clear();activeAdvisor=el("cpAdvisor").value;message("");render();};

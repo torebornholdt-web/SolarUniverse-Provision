@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Solar Universe">
-<!-- Solar Universe Cloud v12.53 -->
+<!-- Solar Universe Cloud v12.54 -->
 <style>
 
 :root{--nav:#12376a;--nav2:#194a84;--orange:#ff850a;--blue:#0c2d68;--bg:#f3f6fa;--card:#fff;--line:#d9e2ee;--muted:#6b7a90;--green:#12995a;--red:#d52d2d}
@@ -836,7 +836,7 @@ tbody tr:hover{background:#f9fbfe!important}
 
       <div class="card" id="completedCommissionCard" hidden style="margin-top:14px">
         <div class="section-head" style="flex-wrap:wrap;gap:12px">
-          <div><h2>Anlagen & Provisionen je Berater</h2><div class="muted">Abgeschlossene Anlagen und laufende Anlagen mit Teilzahlungen · eigene Anlagen und Overhead</div></div>
+          <div><h2>Anlagen & Provisionen je Berater</h2><div class="muted">Abgeschlossene und laufende Anlagen · eigene Anlagen, Overhead und Auszahlungen aus Vorjahren</div></div>
           <button type="button" class="btn primary" id="completedCommissionPdf" disabled>Übersicht als PDF</button>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0">
@@ -920,7 +920,7 @@ tbody tr:hover{background:#f9fbfe!important}
         <button class="btn primary" id="saveSettings">Speichern</button>
       </div>
     </section>
-  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.53</span></div>
+  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.54</span></div>
 </main>
 </div>
 
@@ -2838,46 +2838,55 @@ function makeAnnualPdf(report,date){
 
 
 function buildCompletedCommission(customers,advisors,advisorKey,year=null,calculate=commission,calcEconomy=economy){
- const groups=annualAdvisorGroups(advisors),selected=groups.groups.find(g=>g.key===advisorKey),sections=new Map(),warnings=[];
+ const groups=annualAdvisorGroups(advisors),selected=groups.groups.find(g=>g.key===advisorKey),sections=new Map(),warnings=[],corrections=[];
  if(!selected)return {name:"",year,sections:[],warnings};
  const finiteCents=v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))?cents(v):null;
- const getSection=(final,seller,prior=false,unassigned=false)=>{const type=prior?"prior":final?"final":"running",key=type+":"+(unassigned?"unassigned":seller.key);if(!sections.has(key))sections.set(key,{name:(prior?"Auszahlungen "+year+" aus Vorjahren":final?"Abgeschlossen":"Laufend mit Teilzahlungen")+" – "+(unassigned?"Nicht zugeordnet":seller.key===advisorKey?"Eigene Anlagen":"Overhead – "+seller.name),prior,final,own:seller.key===advisorKey,rows:[]});return sections.get(key);};
+ const yearOf=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||""))?Number(String(value).slice(0,4)):null;
+ const getSection=(type,seller,unassigned=false)=>{
+  const prior=type==="prior"||type==="other",key=type+":"+(unassigned?"unassigned":seller.key);
+  const title=({final:"Abgeschlossen",running:"Laufend mit Teilzahlungen",unpaid:"Ohne bisherige Provisionsauszahlung",prior:"Auszahlungen "+year+" aus Vorjahren",other:"Weitere Auszahlungen"+(year!==null?" "+year:"")})[type];
+  if(!sections.has(key))sections.set(key,{name:title+" – "+(unassigned?"Nicht zugeordnet":seller.key===advisorKey?"Eigene Anlagen":"Overhead – "+seller.name),prior,type,own:seller.key===advisorKey,rows:[]});
+  return sections.get(key);
+ };
  for(const c of customers){
-  const status=String(c.status||"").trim().toLowerCase(),final=status==="abgeschlossen";
-  const orderDate=String(c.date||""),orderYear=/^\d{4}-\d{2}-\d{2}$/.test(orderDate)?Number(orderDate.slice(0,4)):null;
-  const prior=year!==null&&orderYear!==null&&orderYear<year;
-  if(status==="storniert"&&!prior)continue;
-  if(year!==null&&!prior&&orderYear!==year)continue;
+  const status=String(c.status||"").trim().toLowerCase(),final=status==="abgeschlossen",orderYear=yearOf(c.date);
   const seller=groups.get(c.advisorId),isOwn=seller.key===advisorKey;
-  const overIds=new Set((c.overheadSnapshots||[]).filter(o=>o.advisorId&&Number(o.rate)>0&&groups.get(o.advisorId,o.name).key===advisorKey).map(o=>o.advisorId));
-  const isOver=overIds.size>0;
-  if(!isOwn&&!isOver&&!prior)continue;
+  const isOver=(c.overheadSnapshots||[]).some(o=>o.advisorId&&Number(o.rate)>0&&groups.get(o.advisorId,o.name).key===advisorKey);
+  const allPaid=(c.payments||[]).filter(p=>isPaidStatus(p.status)&&groups.get(p.advisorId,p.advisorName).key===advisorKey);
+  if(!isOwn&&!isOver&&!allPaid.length)continue;
+  const relevant=allPaid.filter(p=>year===null||yearOf(p.date)===year);
+  const paid=allPaid.length&&relevant.some(p=>finiteCents(p.net)===null)?null:relevant.reduce((n,p)=>n+cents(p.net),0);
+  const paidGross=relevant.some(p=>finiteCents(p.gross)===null)?null:relevant.reduce((n,p)=>n+cents(p.gross),0);
+  const inOrderScope=(year===null||orderYear===year)&&status!=="storniert"&&(isOwn||isOver);
+  if(!inOrderScope&&!relevant.length)continue;
   const customer=String(c.customer||"Unbekannter Kunde"),side=final?"actual":"calc";
-  let vk=null;
-  if(c[side]&&Number(c[side].vk)>0)vk=finiteCents(calcEconomy(c,side).vk);
-  const relevant=(c.payments||[]).filter(p=>isPaidStatus(p.status)&&groups.get(p.advisorId,p.advisorName).key===advisorKey&&(!prior||(/^\d{4}-\d{2}-\d{2}$/.test(String(p.date||""))&&Number(String(p.date).slice(0,4))===year)));
-  if(prior&&!relevant.length)continue;
-  if(!prior&&!final&&!relevant.some(p=>Number(p.net)>0||Number(p.gross)>0))continue;
-  let paid=0,target=0,invalidPaid=false,invalidTarget=vk===null||isOwn&&isOver;
-  for(const p of relevant){const value=finiteCents(p.net);if(value===null)invalidPaid=true;else paid+=value;}
-  if(!prior&&!invalidTarget){
-   for(const r of calculate(c)){
-    if(groups.get(r.advisorId,r.name).key!==advisorKey)continue;
-    if(!(isOwn&&r.role==="Verkäufer"||isOver&&r.role==="Overhead"))continue;
-    const value=final?r.netFinal:r.netCalc;
-    if(finiteCents(value)===null)invalidTarget=true;else target+=Number(value);
-   }
+  let vk=null;if(c[side]&&Number(c[side].vk)>0)vk=finiteCents(calcEconomy(c,side).vk);
+  let expected=null,expectedGross=null;
+  if(inOrderScope&&orderYear!==null&&vk!==null&&!(isOwn&&isOver)){
+   const net=buildAnnualReport([c],advisors,orderYear,"year","net",calculate,advisorKey);
+   const gross=buildAnnualReport([c],advisors,orderYear,"year","gross",calculate,advisorKey);
+   if(!net.warnings.invalid&&!gross.warnings.invalid){expected=net.totals.open;expectedGross=gross.totals.open;}
   }
-  const expected=prior||invalidTarget||invalidPaid?null:Math.max(0,cents(target)-paid);
-  if(vk===null||invalidPaid||(!prior&&invalidTarget))warnings.push(customer);
-  getSection(final,seller,prior,!isOwn&&!isOver).rows.push({projectId:c.id,customer,vk,paid:invalidPaid?null:paid,expected});
+  if(inOrderScope&&!final&&!allPaid.some(p=>Number(p.net)>0||Number(p.gross)>0)&&expected===0&&expectedGross===0&&!relevant.length)continue;
+  const type=!inOrderScope?(orderYear!==null&&year!==null&&orderYear<year?"prior":"other"):final?"final":allPaid.some(p=>Number(p.net)>0||Number(p.gross)>0)?"running":"unpaid";
+  const row={projectId:c.id,customer,vk,paid,paidGross,expected,expectedGross};
+  // Keep the paid correction in the total without publishing the customer name.
+  if((paid!==null&&paid<0)||(paidGross!==null&&paidGross<0)){corrections.push({...row,paymentOnly:!inOrderScope});continue;}
+  if(vk===null||paid===null||paidGross===null||(inOrderScope&&(expected===null||expectedGross===null)))warnings.push(customer);
+  getSection(type,seller,!isOwn&&!isOver).rows.push(row);
  }
- const list=[...sections.values()].sort((a,b)=>Number(a.prior)-Number(b.prior)||Number(b.final)-Number(a.final)||Number(b.own)-Number(a.own)||a.name.localeCompare(b.name,"de"));
+ const rank={final:0,running:1,unpaid:2,prior:3,other:4};
+ const list=[...sections.values()].sort((a,b)=>rank[a.type]-rank[b.type]||Number(b.own)-Number(a.own)||a.name.localeCompare(b.name,"de"));
  list.forEach(section=>section.rows.sort((a,b)=>a.customer.localeCompare(b.customer,"de")));
+ if(corrections.length){
+  const total=completedTotals(corrections.map(r=>({...r,expected:r.paymentOnly?0:r.expected,expectedGross:r.paymentOnly?0:r.expectedGross})));
+  list.push({name:"Provisionskorrekturen gesamt",type:"correction",prior:corrections.every(r=>r.paymentOnly),correction:true,rows:[{projectId:"corrections",customer:"Kumulierte Korrekturen ("+corrections.length+" Positionen)",...total,vk:null}]});
+ }
  return {name:selected.name,year,sections:list,warnings:[...new Set(warnings)]};
 }
 function completedValue(v){return v===null?"–":fmt(Math.abs(v)<100?0:v);}
-function completedTotals(rows){return Object.fromEntries(["vk","paid","expected"].map(k=>[k,rows.some(r=>r[k]===null)?null:sum(rows,k)]));}
+function completedTotals(rows){return Object.fromEntries(["vk","paid","expected","paidGross","expectedGross"].map(k=>[k,rows.some(r=>r[k]===null)?null:sum(rows,k)]));}
+function completedGrandTotals(sections){return completedTotals(sections.flatMap(s=>s.rows.map(r=>({...r,vk:0,expected:s.prior?0:r.expected,expectedGross:s.prior?0:r.expectedGross}))));}
 const completedForecastNote="Noch zu erwartende Provisionen basieren auf dem aktuellen Projektstand und können durch nachträgliche Änderungen abweichen.";
 function makeCompletedPdf(report,date){
  const pages=[];let commands=[],y;
@@ -2895,14 +2904,14 @@ function makeCompletedPdf(report,date){
  const finish=()=>{line(48);t(36,33,"SolarUniverse GmbH · Übersicht · Keine Rechnung",9);t(490,33,"Seite "+(pages.length+1),9);pages.push(commands.join("\n"));};
  function sectionHeader(section){
   commands.push("0.05 0.18 0.40 rg");for(const l of wrap(section.name,75)){t(36,y,l,12,true);y-=15;}
-  fill(y-20,32);t(42,y-5,"Kunde",10,true);t(263,y-5,"VK-Preis",9,true);t(263,y-16,"netto",9);t(355,y-5,"Ausgezahlt",9,true);t(355,y-16,"netto",9);if(!section.prior){t(455,y-5,"Noch zu erwarten",9,true);t(455,y-16,"netto",9);}
+  fill(y-20,32);const summary=section.correction||section.summary;t(42,y-5,summary?"Provision":"Kunde",10,true);if(!summary){t(263,y-5,"VK-Preis",9,true);t(263,y-16,"netto",9);}t(355,y-5,"Ausgezahlt",9,true);if(!summary)t(355,y-16,"netto",9);if(!section.prior){t(455,y-5,"Noch zu erwarten",9,true);if(!summary)t(455,y-16,"netto",9);}
   commands.push("0 0 0 rg");line(y-20);y-=37;
  }
  function drawRow(row,bold=false,prior=false){
   const labels=wrap(row.customer,40),height=Math.max(24,labels.length*12+12);
   if(bold)fill(y-height+10,height);
   labels.forEach((v,i)=>t(42,y-i*12,v,10,bold));
-  t(263,y,completedValue(row.vk),10,bold);t(355,y,completedValue(row.paid),10,bold);if(!prior)t(455,y,completedValue(row.expected),10,bold);
+  if(row.vk!==undefined)t(263,y,completedValue(row.vk),10,bold);t(355,y,completedValue(row.paid),10,bold);if(!prior)t(455,y,completedValue(row.expected),10,bold);
   commands.push("0 0 0 rg");line(y-height+10);y-=height;
  }
  start();
@@ -2910,14 +2919,15 @@ function makeCompletedPdf(report,date){
   if(y<150){finish();start();}
   sectionHeader(section);
   if(!section.rows.length){t(42,y,"Keine passenden Anlagen.",10);y-=24;}
-  for(const row of section.rows){
-   const needed=Math.max(24,wrap(row.customer,40).length*12+12);
+  if(!section.correction)for(const [i,row] of section.rows.entries()){
+   const needed=Math.max(24,wrap(row.customer,40).length*12+12)+(i===section.rows.length-1?48:0);
    if(y-needed<82){finish();start();sectionHeader(section);}
    drawRow(row,false,section.prior);
   }
-  if(section.rows.length){if(y<90){finish();start();sectionHeader(section);}drawRow({customer:"Summe",...completedTotals(section.rows)},true,section.prior);}
+  if(section.rows.length){if(y<120){finish();start();sectionHeader(section);}const total=completedTotals(section.rows);drawRow({customer:"Summe netto",vk:section.correction?undefined:total.vk,paid:total.paid,expected:total.expected},true,section.prior);drawRow({customer:"Summe brutto",paid:total.paidGross,expected:total.expectedGross},true,section.prior);}
   y-=14;
  }
+ if(report.sections.length){if(y<145){finish();start();}sectionHeader({name:"Gesamtübersicht",prior:false,summary:true});const total=completedGrandTotals(report.sections);drawRow({customer:"Gesamt netto",paid:total.paid,expected:total.expected},true);drawRow({customer:"Gesamt brutto",paid:total.paidGross,expected:total.expectedGross},true);y-=14;}
  if(!report.sections.length){t(36,y,"Keine passenden Anlagen.",10);y-=25;}
  const notes=[...wrap(completedForecastNote,105),...(report.warnings.length?["– = fehlende oder nicht eindeutig zuordenbare Werte."]:[])];
  if(y-notes.length*12<65){finish();start();}for(const l of notes){t(36,y,l,9);y-=12;}
@@ -2939,8 +2949,8 @@ function makeCompletedPdf(report,date){
 }
 const completedSelection=new Map();let completedSelectionContext="";
 function completedRowId(section,row){return JSON.stringify([section.name,row.projectId]);}
-function completedRowFingerprint(section,row){return JSON.stringify([row.vk,row.paid,section.prior?null:row.expected]);}
-function completedRowDefault(section,row){return [row.vk,row.paid,...(section.prior?[]:[row.expected])].every(v=>Number.isFinite(v)&&v>=0);}
+function completedRowFingerprint(section,row){return JSON.stringify([row.vk,row.paid,row.paidGross,section.prior?null:row.expected,section.prior?null:row.expectedGross]);}
+function completedRowDefault(section,row){return section.correction? [row.paid,row.paidGross,...(section.prior?[]:[row.expected,row.expectedGross])].every(Number.isFinite):[row.vk,row.paid,row.paidGross,...(section.prior?[]:[row.expected,row.expectedGross])].every(v=>Number.isFinite(v)&&v>=0);}
 function syncCompletedSelection(report,context){
  if(completedSelectionContext!==context){completedSelection.clear();completedSelectionContext=context;}
  const ids=new Set();for(const section of report.sections)for(const row of section.rows){const key=completedRowId(section,row),fingerprint=completedRowFingerprint(section,row);ids.add(key);if(completedSelection.get(key)?.fingerprint!==fingerprint)completedSelection.set(key,{fingerprint,checked:completedRowDefault(section,row)});}
@@ -2950,7 +2960,7 @@ function completedSelected(section,row){return completedSelection.get(completedR
 function chooseCompleted(report,selectValid){for(const section of report.sections)for(const row of section.rows){completedSelection.set(completedRowId(section,row),{fingerprint:completedRowFingerprint(section,row),checked:selectValid&&completedRowDefault(section,row)});}}
 function selectedCompletedReport(report){
  const sections=report.sections.map(section=>({...section,rows:section.rows.filter(r=>completedSelected(section,r))})).filter(section=>section.rows.length);
- const warnings=[...new Set(sections.flatMap(section=>section.rows.filter(r=>[r.vk,r.paid,...(section.prior?[]:[r.expected])].some(v=>v===null)).map(r=>r.customer)))];return {...report,sections,warnings};
+ const warnings=[...new Set(sections.flatMap(section=>section.rows.filter(r=>[...(section.correction?[]:[r.vk]),r.paid,r.paidGross,...(section.prior?[]:[r.expected,r.expectedGross])].some(v=>v===null)).map(r=>r.customer)))];return {...report,sections,warnings};
 }
 function completedReportFromUI(){
  const value=el("completedCommissionYear").value;
@@ -2974,10 +2984,11 @@ function renderCompleted(){
  el("completedSelectionCount").textContent=report.name?selectedCount+" / "+allCount+" Positionen für PDF":"";
  for(const section of report.sections){
   const heading=body.insertRow(),cell=heading.insertCell();heading.className="total-row";cell.colSpan=5;cell.textContent=section.name;
-  for(const row of section.rows){const tr=body.insertRow(),cell=tr.insertCell(),cb=document.createElement("input");cb.type="checkbox";cb.checked=completedSelected(section,row);cb.setAttribute("aria-label",row.customer+" in PDF aufnehmen");cb.title=completedRowDefault(section,row)?"In PDF aufnehmen":"Klärfall: fehlender oder negativer Betrag";cb.onchange=()=>{completedSelection.set(completedRowId(section,row),{fingerprint:completedRowFingerprint(section,row),checked:cb.checked});renderCompleted();};cell.append(cb);td(tr,row.customer);td(tr,completedValue(row.vk));td(tr,completedValue(row.paid));td(tr,section.prior?"":completedValue(row.expected));}
-  const picked=section.rows.filter(r=>completedSelected(section,r));if(picked.length){const total=completedTotals(picked),tr=body.insertRow();tr.className="total-row";td(tr,"");td(tr,"Summe Auswahl");td(tr,completedValue(total.vk));td(tr,completedValue(total.paid));td(tr,section.prior?"":completedValue(total.expected));}
+  for(const row of section.rows){const tr=body.insertRow(),cell=tr.insertCell(),cb=document.createElement("input");cb.type="checkbox";cb.checked=completedSelected(section,row);cb.setAttribute("aria-label",row.customer+" in PDF aufnehmen");cb.title=completedRowDefault(section,row)?"In PDF aufnehmen":"Klärfall: fehlender oder negativer Betrag";cb.onchange=()=>{completedSelection.set(completedRowId(section,row),{fingerprint:completedRowFingerprint(section,row),checked:cb.checked});renderCompleted();};cell.append(cb);td(tr,row.customer);td(tr,section.correction?"":completedValue(row.vk));td(tr,completedValue(row.paid));td(tr,section.prior?"":completedValue(row.expected));}
+  const picked=section.rows.filter(r=>completedSelected(section,r));if(picked.length){const total=completedTotals(picked),tr=body.insertRow();tr.className="total-row";td(tr,"");td(tr,"Summe Auswahl netto");td(tr,section.correction?"":completedValue(total.vk));td(tr,completedValue(total.paid));td(tr,section.prior?"":completedValue(total.expected));const gross=body.insertRow();gross.className="total-row";td(gross,"");td(gross,"Summe Auswahl brutto");td(gross,"");td(gross,completedValue(total.paidGross));td(gross,section.prior?"":completedValue(total.expectedGross));}
  }
- el("completedCommissionNote").textContent=!report.name?"Bitte einen Berater auswählen.":(report.sections.length?"":"Keine passenden Anlagen. ")+completedForecastNote+" Fehlende oder negative Beträge sind standardmäßig nicht ausgewählt."+(report.warnings.length?" – = fehlende oder nicht eindeutig zuordenbare Werte.":"");
+ const selectedReport=selectedCompletedReport(report);if(selectedReport.sections.length){const total=completedGrandTotals(selectedReport.sections);for(const [label,p,e] of [["Gesamt netto",total.paid,total.expected],["Gesamt brutto",total.paidGross,total.expectedGross]]){const tr=body.insertRow();tr.className="total-row";td(tr,"");td(tr,label);td(tr,"");td(tr,completedValue(p));td(tr,completedValue(e));}}
+ el("completedCommissionNote").textContent=!report.name?"Bitte einen Berater auswählen.":(report.sections.length?"":"Keine passenden Anlagen. ")+completedForecastNote+" Fehlende Werte sind standardmäßig nicht ausgewählt. Negative Auszahlungen werden als Provisionskorrekturen ohne Kundennamen zusammengefasst."+(report.warnings.length?" – = fehlende oder nicht eindeutig zuordenbare Werte.":"");
 }
 function exportCompleted(){
  if(!allowed())return;

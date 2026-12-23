@@ -11,7 +11,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Solar Universe">
-<!-- Solar Universe Cloud v12.49 -->
+<!-- Solar Universe Cloud v12.50 -->
 <style>
 
 :root{--nav:#12376a;--nav2:#194a84;--orange:#ff850a;--blue:#0c2d68;--bg:#f3f6fa;--card:#fff;--line:#d9e2ee;--muted:#6b7a90;--green:#12995a;--red:#d52d2d}
@@ -836,15 +836,14 @@ tbody tr:hover{background:#f9fbfe!important}
 
       <div class="card" id="completedCommissionCard" hidden style="margin-top:14px">
         <div class="section-head" style="flex-wrap:wrap;gap:12px">
-          <div><h2>Abgeschlossene Anlagen je Berater</h2><div class="muted">Eigene Anlagen und Overhead aus abgeschlossenen Projekten</div></div>
+          <div><h2>Anlagen & Provisionen je Berater</h2><div class="muted">Abgeschlossene Anlagen und laufende Anlagen mit Teilzahlungen · eigene Anlagen und Overhead</div></div>
           <button type="button" class="btn primary" id="completedCommissionPdf" disabled>Übersicht als PDF</button>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0">
           <div style="min-width:180px;flex:1;max-width:320px"><label for="completedCommissionAdvisor">Berater</label><select id="completedCommissionAdvisor"></select></div>
           <div style="min-width:140px"><label for="completedCommissionYear">Auftragsjahr</label><select id="completedCommissionYear"></select></div>
-          <div style="min-width:220px;flex:1;max-width:320px"><label for="completedCommissionMode">Provision</label><select id="completedCommissionMode"><option value="paid">Ausgezahlt (netto)</option><option value="final">Ist-Provision (netto)</option></select></div>
         </div>
-        <div class="table-wrap"><table><thead><tr><th>Kunde</th><th>VK-Preis netto</th><th id="completedCommissionHeading">Provision netto</th></tr></thead><tbody id="completedCommissionRows"></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Kunde</th><th>VK-Preis netto</th><th>Provision ausgezahlt netto</th><th>Noch zu erwarten netto</th></tr></thead><tbody id="completedCommissionRows"></tbody></table></div>
         <p id="completedCommissionNote" class="muted"></p>
       </div>
       <div class="card" style="margin-top:14px">
@@ -920,7 +919,7 @@ tbody tr:hover{background:#f9fbfe!important}
         <button class="btn primary" id="saveSettings">Speichern</button>
       </div>
     </section>
-  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.49</span></div>
+  <div class="footer-note"><span>Solar Universe · Effizient. Transparent. Gemeinsam erfolgreich.</span><span>Provisions-App v12.50</span></div>
 </main>
 </div>
 
@@ -2837,56 +2836,45 @@ function makeAnnualPdf(report,date){
 }
 
 
-function buildCompletedCommission(customers,advisors,advisorKey,year=null,mode="paid",calculate=commission,calcEconomy=economy){
- const groups=annualAdvisorGroups(advisors),selected=groups.groups.find(g=>g.key===advisorKey);
- const own={name:"Eigene Anlagen",rows:[]},downline=new Map(),warnings=[];
- if(!selected)return {name:"",year,mode,sections:[],warnings};
- const finiteCents=v=>v!==null&&v!==undefined&&Number.isFinite(Number(v))?cents(v):null;
+function buildCompletedCommission(customers,advisors,advisorKey,year=null,calculate=commission,calcEconomy=economy){
+ const groups=annualAdvisorGroups(advisors),selected=groups.groups.find(g=>g.key===advisorKey),sections=new Map(),warnings=[];
+ if(!selected)return {name:"",year,sections:[],warnings};
+ const finiteCents=v=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))?cents(v):null;
+ const getSection=(final,seller)=>{const key=(final?"final":"running")+":"+seller.key;if(!sections.has(key))sections.set(key,{name:(final?"Abgeschlossen":"Laufend mit Teilzahlungen")+" – "+(seller.key===advisorKey?"Eigene Anlagen":"Overhead – "+seller.name),final,own:seller.key===advisorKey,rows:[]});return sections.get(key);};
  for(const c of customers){
-  if(String(c.status||"").trim().toLowerCase()!=="abgeschlossen")continue;
+  const status=String(c.status||"").trim().toLowerCase(),final=status==="abgeschlossen";
+  if(status==="storniert")continue;
   if(year!==null&&String(c.date||"").slice(0,4)!==String(year))continue;
   const seller=groups.get(c.advisorId),isOwn=seller.key===advisorKey;
   const overIds=new Set((c.overheadSnapshots||[]).filter(o=>o.advisorId&&Number(o.rate)>0&&groups.get(o.advisorId,o.name).key===advisorKey).map(o=>o.advisorId));
   const isOver=overIds.size>0;
   if(!isOwn&&!isOver)continue;
-  const customer=String(c.customer||"Unbekannter Kunde");
+  const customer=String(c.customer||"Unbekannter Kunde"),side=final?"actual":"calc";
   let vk=null;
-  if(c.actual&&Number(c.actual.vk)>0){const value=calcEconomy(c,"actual").vk;vk=finiteCents(value);}
-  let direct=0,overhead=0,invalidDirect=false,invalidOver=false;
-  if(mode==="paid"){
-   for(const p of c.payments||[]){
-    if(!isPaidStatus(p.status)||groups.get(p.advisorId,p.advisorName).key!==advisorKey)continue;
-    const value=finiteCents(p.net);
-    const exactOwn=isOwn&&p.advisorId===c.advisorId,exactOver=isOver&&overIds.has(p.advisorId);
-    if((exactOwn&&exactOver)||(!exactOwn&&!exactOver&&isOwn&&isOver)){invalidDirect=true;invalidOver=true;continue;}
-    if(exactOwn||(!exactOver&&isOwn)){if(value===null)invalidDirect=true;else direct+=value;}
-    else if(exactOver||isOver){if(value===null)invalidOver=true;else overhead+=value;}
-   }
-  }else if(vk!==null){
+  if(c[side]&&Number(c[side].vk)>0)vk=finiteCents(calcEconomy(c,side).vk);
+  const relevant=(c.payments||[]).filter(p=>isPaidStatus(p.status)&&groups.get(p.advisorId,p.advisorName).key===advisorKey);
+  if(!final&&!relevant.some(p=>Number(p.net)>0||Number(p.gross)>0))continue;
+  let paid=0,target=0,invalidPaid=false,invalidTarget=vk===null||isOwn&&isOver;
+  for(const p of relevant){const value=finiteCents(p.net);if(value===null)invalidPaid=true;else paid+=value;}
+  if(!invalidTarget){
    for(const r of calculate(c)){
     if(groups.get(r.advisorId,r.name).key!==advisorKey)continue;
-    const value=finiteCents(r.netFinal);
-    if(r.role==="Verkäufer"&&isOwn){if(value===null)invalidDirect=true;else direct+=value;}
-    else if(r.role==="Overhead"&&isOver){if(value===null)invalidOver=true;else overhead+=value;}
+    if(!(isOwn&&r.role==="Verkäufer"||isOver&&r.role==="Overhead"))continue;
+    const value=final?r.netFinal:r.netCalc;
+    if(finiteCents(value)===null)invalidTarget=true;else target+=Number(value);
    }
-  }else{invalidDirect=isOwn;invalidOver=isOver;}
-  if(vk===null||invalidDirect||invalidOver)warnings.push(customer);
-  if(isOwn)own.rows.push({customer,vk,provision:invalidDirect?null:direct});
-  if(isOver){
-   // An identical logical seller and overhead is an ambiguous historical assignment.
-   // Keep the project in its own section without duplicating its sales value.
-   if(isOwn){const row=own.rows[own.rows.length-1];row.provision=null;warnings.push(customer);continue;}
-   if(!downline.has(seller.key))downline.set(seller.key,{name:"Overhead – "+seller.name,rows:[]});
-   downline.get(seller.key).rows.push({customer,vk,provision:invalidOver?null:overhead});
   }
+  const expected=invalidTarget||invalidPaid?null:Math.max(0,cents(target)-paid);
+  if(vk===null||invalidPaid||invalidTarget)warnings.push(customer);
+  getSection(final,seller).rows.push({customer,vk,paid:invalidPaid?null:paid,expected});
  }
- const sections=[own,...[...downline.values()].sort((a,b)=>a.name.localeCompare(b.name,"de"))];
- sections.forEach(section=>section.rows.sort((a,b)=>a.customer.localeCompare(b.customer,"de")));
- return {name:selected.name,year,mode,sections,warnings:[...new Set(warnings)]};
+ const list=[...sections.values()].sort((a,b)=>Number(b.final)-Number(a.final)||Number(b.own)-Number(a.own)||a.name.localeCompare(b.name,"de"));
+ list.forEach(section=>section.rows.sort((a,b)=>a.customer.localeCompare(b.customer,"de")));
+ return {name:selected.name,year,sections:list,warnings:[...new Set(warnings)]};
 }
 function completedValue(v){return v===null?"–":fmt(v);}
-function completedProvisionLabel(mode){return mode==="final"?"Ist-Provision netto":"Provision gezahlt netto";}
-function completedTotals(rows){return {vk:rows.some(r=>r.vk===null)?null:sum(rows,"vk"),provision:rows.some(r=>r.provision===null)?null:sum(rows,"provision")};}
+function completedTotals(rows){return Object.fromEntries(["vk","paid","expected"].map(k=>[k,rows.some(r=>r[k]===null)?null:sum(rows,k)]));}
+const completedForecastNote="Noch zu erwartende Provisionen basieren auf dem aktuellen Projektstand und können durch nachträgliche Änderungen abweichen.";
 function makeCompletedPdf(report,date){
  const pages=[];let commands=[],y;
  const t=(x,yy,value,size=10,bold=false)=>commands.push("BT /"+(bold?"F2":"F1")+" "+size+" Tf 1 0 0 1 "+x+" "+yy+" Tm ("+pdfEscape(value)+") Tj ET");
@@ -2894,7 +2882,7 @@ function makeCompletedPdf(report,date){
  const fill=(bottom,h)=>commands.push("0.92 0.95 0.98 rg 36 "+bottom+" 523 "+h+" re f 0.05 0.18 0.40 rg");
  const start=()=>{
   commands=[];commands.push("q 151 0 0 53.32 408 761 cm /Logo Do Q");
-  commands.push("0.05 0.18 0.40 rg");t(36,804,"Abgeschlossene Anlagen",20,true);
+  commands.push("0.05 0.18 0.40 rg");t(36,804,"Anlagen & Provisionen",20,true);
   t(36,781,report.year?"Auftragsjahr "+report.year:"Alle Auftragsjahre",13,true);
   commands.push("0.95 0.47 0.03 rg 36 751 523 3 re f 0 0 0 rg");
   let yy=732;for(const l of wrap("Berater: "+report.name,76)){t(36,yy,l,12,true);yy-=15;}
@@ -2903,30 +2891,32 @@ function makeCompletedPdf(report,date){
  const finish=()=>{line(48);t(36,33,"SolarUniverse GmbH · Übersicht · Keine Rechnung",9);t(490,33,"Seite "+(pages.length+1),9);pages.push(commands.join("\n"));};
  function sectionHeader(name){
   commands.push("0.05 0.18 0.40 rg");for(const l of wrap(name,75)){t(36,y,l,12,true);y-=15;}
-  fill(y-15,23);t(42,y-5,"Kunde",10,true);t(340,y-5,"VK-Preis netto",10,true);t(448,y-5,completedProvisionLabel(report.mode),9,true);
-  commands.push("0 0 0 rg");line(y-15);y-=32;
+  fill(y-20,32);t(42,y-5,"Kunde",10,true);t(263,y-5,"VK-Preis",9,true);t(263,y-16,"netto",9);t(355,y-5,"Ausgezahlt",9,true);t(355,y-16,"netto",9);t(455,y-5,"Noch zu erwarten",9,true);t(455,y-16,"netto",9);
+  commands.push("0 0 0 rg");line(y-20);y-=37;
  }
  function drawRow(row,bold=false){
-  const labels=wrap(row.customer,53),height=Math.max(24,labels.length*12+12);
+  const labels=wrap(row.customer,40),height=Math.max(24,labels.length*12+12);
   if(bold)fill(y-height+10,height);
   labels.forEach((v,i)=>t(42,y-i*12,v,10,bold));
-  t(340,y,completedValue(row.vk),10,bold);t(448,y,completedValue(row.provision),10,bold);
+  t(263,y,completedValue(row.vk),10,bold);t(355,y,completedValue(row.paid),10,bold);t(455,y,completedValue(row.expected),10,bold);
   commands.push("0 0 0 rg");line(y-height+10);y-=height;
  }
  start();
  for(const section of report.sections){
   if(y<150){finish();start();}
   sectionHeader(section.name);
-  if(!section.rows.length){t(42,y,"Keine abgeschlossenen Anlagen.",10);y-=24;}
+  if(!section.rows.length){t(42,y,"Keine passenden Anlagen.",10);y-=24;}
   for(const row of section.rows){
-   const needed=Math.max(24,wrap(row.customer,53).length*12+12);
+   const needed=Math.max(24,wrap(row.customer,40).length*12+12);
    if(y-needed<82){finish();start();sectionHeader(section.name);}
    drawRow(row);
   }
   if(section.rows.length){if(y<90){finish();start();sectionHeader(section.name);}drawRow({customer:"Summe",...completedTotals(section.rows)},true);}
   y-=14;
  }
- if(report.warnings.length){if(y<85){finish();start();}t(36,y,"– = fehlende oder nicht eindeutig zuordenbare Werte.",9);}
+ if(!report.sections.length){t(36,y,"Keine passenden Anlagen.",10);y-=25;}
+ const notes=[...wrap(completedForecastNote,105),...(report.warnings.length?["– = fehlende oder nicht eindeutig zuordenbare Werte."]:[])];
+ if(y-notes.length*12<65){finish();start();}for(const l of notes){t(36,y,l,9);y-=12;}
  finish();
  const objs=["","<< /Type /Catalog /Pages 2 0 R >>","","<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>","<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"];
  const imageStream=pdfLogoHex+">";
@@ -2945,7 +2935,7 @@ function makeCompletedPdf(report,date){
 }
 function completedReportFromUI(){
  const value=el("completedCommissionYear").value;
- return buildCompletedCommission(state.customers,state.advisors,el("completedCommissionAdvisor").value,value==="all"?null:Number(value),el("completedCommissionMode").value);
+ return buildCompletedCommission(state.customers,state.advisors,el("completedCommissionAdvisor").value,value==="all"?null:Number(value));
 }
 function renderCompleted(){
  if(!allowed())return;
@@ -2959,21 +2949,20 @@ function renderCompleted(){
  year.replaceChildren();option(year,"all","Alle Jahre");[...years].sort((a,b)=>b-a).forEach(y=>option(year,String(y),String(y)));
  year.value=oldYear==="all"||years.has(Number(oldYear))?oldYear:String(now);
  card.hidden=false;const report=completedReportFromUI(),body=el("completedCommissionRows");body.replaceChildren();
- el("completedCommissionHeading").textContent=completedProvisionLabel(report.mode);
  el("completedCommissionPdf").disabled=!report.name;
  for(const section of report.sections){
-  const heading=body.insertRow(),cell=heading.insertCell();heading.className="total-row";cell.colSpan=3;cell.textContent=section.name;
-  if(!section.rows.length){const c=body.insertRow().insertCell();c.colSpan=3;c.textContent="Keine abgeschlossenen Anlagen.";}
-  for(const row of section.rows){const tr=body.insertRow();td(tr,row.customer);td(tr,completedValue(row.vk));td(tr,completedValue(row.provision));}
-  if(section.rows.length){const total=completedTotals(section.rows),tr=body.insertRow();tr.className="total-row";td(tr,"Summe");td(tr,completedValue(total.vk));td(tr,completedValue(total.provision));}
+  const heading=body.insertRow(),cell=heading.insertCell();heading.className="total-row";cell.colSpan=4;cell.textContent=section.name;
+  if(!section.rows.length){const c=body.insertRow().insertCell();c.colSpan=4;c.textContent="Keine passenden Anlagen.";}
+  for(const row of section.rows){const tr=body.insertRow();td(tr,row.customer);td(tr,completedValue(row.vk));td(tr,completedValue(row.paid));td(tr,completedValue(row.expected));}
+  if(section.rows.length){const total=completedTotals(section.rows),tr=body.insertRow();tr.className="total-row";td(tr,"Summe");td(tr,completedValue(total.vk));td(tr,completedValue(total.paid));td(tr,completedValue(total.expected));}
  }
- el("completedCommissionNote").textContent=!report.name?"Bitte einen Berater auswählen.":report.warnings.length?"– = fehlende oder nicht eindeutig zuordenbare Werte.":"";
+ el("completedCommissionNote").textContent=!report.name?"Bitte einen Berater auswählen.":(report.sections.length?"":"Keine passenden Anlagen. ")+completedForecastNote+(report.warnings.length?" – = fehlende oder nicht eindeutig zuordenbare Werte.":"");
 }
 function exportCompleted(){
  if(!allowed())return;
  const report=completedReportFromUI();if(!report.name)return;
  const name=report.name.replace(/[^\p{L}\p{N}_-]+/gu,"_");
- downloadReport({blob:new Blob([makeCompletedPdf(report,new Date().toLocaleDateString("de-DE"))],{type:"application/pdf"}),filename:"SU_Abgeschlossene_Anlagen_"+(report.year||"Alle_Jahre")+"_"+name+".pdf"});
+ downloadReport({blob:new Blob([makeCompletedPdf(report,new Date().toLocaleDateString("de-DE"))],{type:"application/pdf"}),filename:"SU_Anlagen_Provisionen_"+(report.year||"Alle_Jahre")+"_"+name+".pdf"});
 }
 
 function hideAnnual(){
@@ -3022,7 +3011,7 @@ function exportAnnual(){
 window.annualCommission={render:renderAnnual,hide:hideAnnual,build:buildAnnualReport,buildTax:buildAnnualTaxReport,makePdf:makeAnnualPdf};
 for(const id of ["annualCommissionYear","annualCommissionScope","annualCommissionAdvisor","annualCommissionMode"])el(id).onchange=renderAnnual;
 el("annualCommissionPdf").onclick=exportAnnual;
-for(const id of ["completedCommissionAdvisor","completedCommissionYear","completedCommissionMode"])el(id).onchange=renderCompleted;
+for(const id of ["completedCommissionAdvisor","completedCommissionYear"])el(id).onchange=renderCompleted;
 el("completedCommissionPdf").onclick=exportCompleted;
 
 window.commissionPreview={render,reset,allowed,buildRows,makePdf,makeBookingRows,payoutSnapshot};
